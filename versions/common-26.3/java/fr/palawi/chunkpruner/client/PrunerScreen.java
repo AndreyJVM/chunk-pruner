@@ -1,0 +1,175 @@
+package fr.palawi.chunkpruner.client;
+
+import fr.palawi.chunkpruner.core.config.Config;
+import fr.palawi.chunkpruner.core.engine.RunMode;
+import fr.palawi.chunkpruner.core.report.RunReport;
+import fr.palawi.chunkpruner.mc.SingleplayerRun;
+import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.MultiLineTextWidget;
+import net.minecraft.client.gui.screens.BackupConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.LevelStorageSource;
+
+/**
+ * E2 (SPEC section 8): the Chunk Pruner screen of the Edit World screen. It shows the settings,
+ * runs a dry run, and offers the prune only after a dry run finished here; a prune starts with the
+ * vanilla backup prompt. The run happens on its own thread ({@link SingleplayerRun}).
+ */
+public final class PrunerScreen extends Screen {
+    private static final int TEXT_WIDTH = 300;
+
+    private final Screen parent;
+    private final LevelStorageSource.LevelStorageAccess access;
+    private SingleplayerRun run;
+    private SingleplayerRun.State shown;
+    private boolean dryRunDone;
+    private int ticks;
+
+    public PrunerScreen(Screen parent, LevelStorageSource.LevelStorageAccess access) {
+        super(Component.translatable("chunkpruner.screen.title"));
+        this.parent = parent;
+        this.access = access;
+    }
+
+    @Override
+    protected void init() {
+        int top = 20;
+        top = text(this.title, top) + 12;
+        top = text(settings(), top) + 16;
+        text(status(), top);
+        boolean running = running();
+        int y = this.height - 28;
+        int x = this.width / 2 - 154;
+        Button dryRun = Button.builder(
+                        Component.translatable("chunkpruner.screen.dry_run"), b -> begin(RunMode.DRY_RUN))
+                .bounds(x, y, 100, 20)
+                .build();
+        dryRun.active = !running;
+        this.addRenderableWidget(dryRun);
+        Button prune = Button.builder(Component.translatable("chunkpruner.screen.prune"), b -> askForBackup())
+                .bounds(x + 104, y, 100, 20)
+                .build();
+        prune.active = dryRunDone && !running;
+        this.addRenderableWidget(prune);
+        Button done = Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
+                .bounds(x + 208, y, 100, 20)
+                .build();
+        done.active = !running;
+        this.addRenderableWidget(done);
+    }
+
+    /** Adds a centered block of text and returns the y below it. */
+    private int text(Component message, int y) {
+        MultiLineTextWidget widget = new MultiLineTextWidget(message, this.font)
+                .setMaxWidth(TEXT_WIDTH)
+                .setCentered(true);
+        widget.setX(this.width / 2 - widget.getWidth() / 2);
+        widget.setY(y);
+        this.addRenderableWidget(widget);
+        return y + widget.getHeight();
+    }
+
+    private Component settings() {
+        try {
+            Config config = SingleplayerRun.configForDisplay();
+            return Component.translatable(
+                    "chunkpruner.screen.settings",
+                    SingleplayerRun.configFile().toString(),
+                    config.protectRadiusChunks(),
+                    config.protectNeighborRadiusChunks(),
+                    Component.translatable(config.backup() ? "options.on" : "options.off"));
+        } catch (Exception e) {
+            return Component.translatable("chunkpruner.screen.bad_settings", String.valueOf(e.getMessage()));
+        }
+    }
+
+    private Component status() {
+        if (run == null) {
+            return Component.translatable("chunkpruner.screen.ready");
+        }
+        if (run.state() == SingleplayerRun.State.FAILED) {
+            return Component.translatable("chunkpruner.screen.failed", String.valueOf(run.problem()));
+        }
+        if (run.state() == SingleplayerRun.State.RUNNING) {
+            return run.mode() == RunMode.DRY_RUN
+                    ? Component.translatable("chunkpruner.screen.dry_run_running")
+                    : Component.translatable("chunkpruner.screen.prune_running", run.regionsDone());
+        }
+        RunReport report = run.result().report();
+        String removed = String.format(Locale.ROOT, "%,d", report.pruned());
+        String size = String.format(
+                Locale.ROOT, "%.1f MB", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
+        String kept = String.format(Locale.ROOT, "%,d", report.kept());
+        return run.mode() == RunMode.DRY_RUN
+                ? Component.translatable("chunkpruner.screen.dry_run_done", removed, size, kept)
+                : Component.translatable(
+                        "chunkpruner.screen.prune_done", removed, size, kept, String.valueOf(report.backup()));
+    }
+
+    private boolean running() {
+        return run != null && run.state() == SingleplayerRun.State.RUNNING;
+    }
+
+    private void askForBackup() {
+        this.minecraft.gui.setScreen(new BackupConfirmScreen(
+                () -> this.minecraft.gui.setScreen(this),
+                (backup, eraseCache) -> {
+                    this.minecraft.gui.setScreen(this);
+                    if (backup) {
+                        // 26.3 makes the vanilla backup in the background.
+                        EditWorldScreen.makeBackupAndShowToast(access)
+                                .thenAcceptAsync(made -> begin(RunMode.PRUNE), this.minecraft);
+                    } else {
+                        begin(RunMode.PRUNE);
+                    }
+                },
+                Component.translatable("chunkpruner.backup.title"),
+                Component.translatable("chunkpruner.backup.description"),
+                false));
+    }
+
+    private void begin(RunMode mode) {
+        if (running()) {
+            return;
+        }
+        run = SingleplayerRun.start(access.getLevelPath(LevelResource.ROOT), mode, Minecraft.class.getClassLoader());
+        shown = SingleplayerRun.State.RUNNING;
+        this.rebuildWidgets();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (run == null) {
+            return;
+        }
+        SingleplayerRun.State state = run.state();
+        if (state != shown) {
+            shown = state;
+            if (state == SingleplayerRun.State.DONE && run.mode() == RunMode.DRY_RUN) {
+                dryRunDone = true;
+            }
+            this.rebuildWidgets();
+        } else if (state == SingleplayerRun.State.RUNNING && ++ticks % 20 == 0) {
+            this.rebuildWidgets();
+        }
+    }
+
+    @Override
+    public boolean shouldCloseOnEsc() {
+        return !running();
+    }
+
+    @Override
+    public void onClose() {
+        if (!running()) {
+            this.minecraft.gui.setScreen(parent);
+        }
+    }
+}
