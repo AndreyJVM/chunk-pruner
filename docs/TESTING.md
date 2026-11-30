@@ -76,6 +76,8 @@ The acceptance scenarios are listed in [SPEC.md](SPEC.md). Each one maps to at l
 
 The smoke test only starts dedicated servers. E1 on the integrated server of singleplayer goes through the same `loadLevel` hook (ARCHITECTURE, Hook points), but it has not run in game yet.
 
+On every boot the smoke test also fails when the server log has a warning about `mod:chunkpruner`: Forge builds a resource pack from each mod file and warns when its `pack.mcmeta` is missing or not valid, which the Forge bands logged until they got one.
+
 ## Played world with the real client
 
 `scripts/check-played-world.ps1 -Jar <1.21.1 band JAR>` checks the whole path on a world played with the real Minecraft client. It needs a desktop: it starts the real 1.21.1 client with the portablemc launcher 5.0.6 and an offline account (path in `-Launcher` or `CHUNKPRUNER_PORTABLEMC`, game files in `-ClientRoot` or `CHUNKPRUNER_CLIENT_ROOT`, by default `build/real-client/.minecraft`), so it never runs in CI. Install portablemc 5.0.6 by hand from its GitHub releases (one executable) and point `CHUNKPRUNER_PORTABLEMC` at it. Its functions for the real client are in `scripts/real-client.ps1`.
@@ -98,7 +100,7 @@ Run on 2026-11-30 from 09:54 to 09:58 on Arch Linux with Hyprland, with the 1.21
 
 Run on 2026-11-30 at 10:18 on Arch Linux with Hyprland: all three steps passed. Both runs removed 3,116 chunks (12.8 MB) and kept 586. The first run found the screen showing translation keys: without Fabric API, Fabric loads no mod resources, so the texts now carry the English of `en_us.json` as their fallback (ARCHITECTURE, Hook points).
 
-Not covered: the screens of 1.20.1 and 26.3 and the Forge and NeoForge loaders (read from the sources and built only; the 26.3 screen waits for the vanilla backup, which runs in the background there), the "Back up and continue" choice of the backup prompt, and the progress bar on screen, since the prune of this world ends before the screen updates its text. `BackupJournalFixtureTest` checks the region count the bar is drawn from.
+Not covered: the screens of 1.20.1 and 26.3 and the Forge and NeoForge loaders (read from the sources and built only; on 26.3 the vanilla backup runs in the background behind its own waiting screen, and the Chunk Pruner screen comes back when it ends), the "Back up and continue" choice of the backup prompt and a failed world backup, a world holding an interrupted run, and the progress bar on screen, since the prune of this world ends before the screen updates its text. `BackupJournalFixtureTest` checks the region count the bar is drawn from.
 
 ## Checks on Windows
 
