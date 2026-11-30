@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,8 +65,8 @@ class ServerCommandsTest {
     @Test
     void aPruneIsScheduledOnlyAfterADryRunOfTheLastSevenDays() throws Exception {
         dryRunAt(DRY_RUN_AT);
-        Instant late = DRY_RUN_AT.plus(ServerCommands.DRY_RUN_MAX_AGE).plusSeconds(1);
-        assertFalse(ServerCommands.schedule(world, RunMode.PRUNE, late).success());
+        Instant sevenDays = DRY_RUN_AT.plus(ServerCommands.DRY_RUN_MAX_AGE);
+        assertFalse(ServerCommands.schedule(world, RunMode.PRUNE, sevenDays).success());
         assertTrue(Schedule.read(world).isEmpty());
 
         Instant inTime = DRY_RUN_AT.plus(Duration.ofDays(6));
@@ -96,7 +97,7 @@ class ServerCommandsTest {
     @Test
     void statusAndReportDescribeTheWorld() throws Exception {
         Reply empty = ServerCommands.status(world, Config.defaults(), DRY_RUN_AT);
-        assertEquals(java.util.List.of("Scheduled: nothing.", "Last run: none.", "Auto-prune: off."), empty.lines());
+        assertEquals(List.of("Scheduled: nothing.", "Last run: none.", "Auto-prune: off."), empty.lines());
         assertFalse(ServerCommands.report(world, null).success());
 
         dryRunAt(DRY_RUN_AT);
@@ -127,6 +128,75 @@ class ServerCommandsTest {
         assertEquals(
                 "No report with the id nope.",
                 ServerCommands.report(world, "nope").lines().get(0));
+    }
+
+    @Test
+    void statusSaysAnUnfinishedRunWillBeFinished() throws Exception {
+        Files.createDirectories(world.resolve("chunkpruner"));
+        Files.writeString(world.resolve("chunkpruner/journal.json"), "{}");
+        assertEquals(
+                "An unfinished run will be finished at the next server startup.",
+                ServerCommands.status(world, Config.defaults(), DRY_RUN_AT)
+                        .lines()
+                        .get(0));
+    }
+
+    /** A schedule file that cannot be read can still be replaced or cancelled from the game. */
+    @Test
+    void aDamagedScheduleCanBeReplacedOrCancelled() throws Exception {
+        Files.createDirectories(Schedule.file(world).getParent());
+        Files.writeString(Schedule.file(world), "{\"mode\": \"later\"}");
+        String status = ServerCommands.status(world, Config.defaults(), DRY_RUN_AT)
+                .lines()
+                .get(0);
+        assertTrue(status.startsWith("Scheduled: ") && status.contains("schedule.json cannot be read"), status);
+        assertTrue(status.endsWith("until /chunkpruner cancel removes it."), status);
+
+        Reply cancel = ServerCommands.cancel(world);
+        assertTrue(cancel.success());
+        assertEquals(
+                "chunkpruner/schedule.json could not be read and is removed: nothing is scheduled now.",
+                cancel.lines().get(0));
+        assertFalse(Files.exists(Schedule.file(world)));
+
+        Files.writeString(Schedule.file(world), "not json");
+        Reply schedule = ServerCommands.schedule(world, RunMode.DRY_RUN, DRY_RUN_AT);
+        assertTrue(
+                schedule.lines().get(0).endsWith("It replaces chunkpruner/schedule.json, which could not be read."),
+                schedule.lines().toString());
+        assertEquals(
+                new Schedule(RunMode.DRY_RUN, DRY_RUN_AT), Schedule.read(world).orElseThrow());
+    }
+
+    @Test
+    void statusSaysWhenTheAutoPruneRecordCannotBeRead() throws Exception {
+        Files.createDirectories(world.resolve("chunkpruner"));
+        Files.writeString(world.resolve("chunkpruner/auto-prune.json"), "{}");
+        Config auto = Config.fromJson("{\"autoPrune\": {\"enabled\": true, \"intervalDays\": 3}}");
+        String line = ServerCommands.status(world, auto, DRY_RUN_AT).lines().get(2);
+        assertTrue(line.startsWith("Auto-prune: dry-run every 3 days, but "), line);
+        assertTrue(
+                line.contains("auto-prune.json cannot be read") && line.endsWith("until that file is deleted."), line);
+    }
+
+    /** A damaged report does not count as the dry run a prune needs. */
+    @Test
+    void aReportThatCannotBeReadIsLeftOut() throws Exception {
+        dryRunAt(DRY_RUN_AT);
+        Path reports = world.resolve("chunkpruner/reports");
+        try (var files = Files.list(reports)) {
+            for (Path json : files.filter(f -> f.toString().endsWith(".json")).toList()) {
+                Files.writeString(json, "{\"runId\": ");
+            }
+        }
+        Files.writeString(reports.resolve("notes.json"), "[]");
+        assertEquals(
+                "Last run: none.",
+                ServerCommands.status(world, Config.defaults(), DRY_RUN_AT)
+                        .lines()
+                        .get(1));
+        assertFalse(ServerCommands.schedule(world, RunMode.PRUNE, DRY_RUN_AT.plusSeconds(60))
+                .success());
     }
 
     private void dryRunAt(Instant at) throws Exception {

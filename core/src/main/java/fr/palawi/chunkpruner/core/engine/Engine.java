@@ -68,18 +68,21 @@ public final class Engine {
             ChunkReader reader = new ChunkReader(settings.compression());
             List<DimensionReport> dimensions = new ArrayList<>();
             List<Journal.RegionPlan> regions = new ArrayList<>();
-            for (DimensionId id : settings.config().dimensions()) {
-                Path folder = data.layout().dimensionFolder(world, id);
-                KeepRules rules = new KeepRules(settings.config(), id, data.protectedPoints());
-                ForcedChunks forced =
-                        rules.checksForcedChunks() ? ForcedChunks.read(folder, data.layout()) : ForcedChunks.none();
-                PlayerEntities entities = new PlayerEntities(id, data.players());
-                DimensionScan scan = new DimensionScan(id, world, folder, rules, forced, entities, reader, warnings);
-                scan.run();
-                dimensions.add(scan.report());
-                String relative = world.relativize(folder).toString().replace('\\', '/');
-                for (RegionPlan plan : scan.plans()) {
-                    regions.add(plan(id, relative.isEmpty() ? "." : relative, folder, plan));
+            try (ParallelReads reads = new ParallelReads(settings.scanThreads())) {
+                for (DimensionId id : settings.config().dimensions()) {
+                    Path folder = data.layout().dimensionFolder(world, id);
+                    KeepRules rules = new KeepRules(settings.config(), id, data.protectedPoints());
+                    ForcedChunks forced =
+                            rules.checksForcedChunks() ? ForcedChunks.read(folder, data.layout()) : ForcedChunks.none();
+                    PlayerEntities entities = new PlayerEntities(data.players());
+                    DimensionScan scan =
+                            new DimensionScan(id, world, folder, rules, forced, entities, reader, warnings, reads);
+                    scan.run();
+                    dimensions.add(scan.report());
+                    String relative = world.relativize(folder).toString().replace('\\', '/');
+                    for (RegionPlan plan : scan.plans()) {
+                        regions.add(plan(id, relative.isEmpty() ? "." : relative, folder, plan));
+                    }
                 }
             }
             checkSpace(settings, world, regions, warnings);
@@ -88,7 +91,7 @@ public final class Engine {
                 RunReport report = report(runId, settings, started, startNanos, data, null, dimensions, warnings);
                 RunResult result = written(world, report);
                 if (settings.mode() == RunMode.PRUNE) {
-                    Backups.applyRetention(world, settings.config().backupRetention(), null);
+                    finish(world, settings, null, result);
                 }
                 return result;
             }
@@ -105,7 +108,7 @@ public final class Engine {
             RunReport report = report(runId, settings, started, startNanos, data, backup, dimensions, warnings);
             RunResult result = written(world, report);
             Journal.finish(world);
-            Backups.applyRetention(world, settings.config().backupRetention(), runId);
+            finish(world, settings, runId, result);
             return result;
         }
     }
@@ -151,9 +154,38 @@ public final class Engine {
             json = ReportFiles.write(world, plan.runId(), Json.write(report), text);
         }
         Journal.finish(world);
-        Backups.applyRetention(world, settings.config().backupRetention(), plan.runId());
         String summary = text.lines().findFirst().orElse("");
-        return new RunResult(null, json, json.resolveSibling(plan.runId() + ".txt"), summary, true);
+        RunResult result = new RunResult(null, json, json.resolveSibling(plan.runId() + ".txt"), summary, true);
+        finish(world, settings, plan.runId(), result);
+        return result;
+    }
+
+    /**
+     * SPEC section 4, step 8, once the report is written and the journal deleted. Both steps are
+     * tried, so a schedule that cannot be cleared does not stop the retention.
+     */
+    private static void finish(Path world, RunSettings settings, String runId, RunResult result)
+            throws CleanupException {
+        IOException failure = null;
+        try {
+            Schedule.clear(world);
+        } catch (IOException e) {
+            failure = new IOException("the schedule could not be cleared (" + e.getMessage() + ")", e);
+        }
+        try {
+            Backups.applyRetention(world, settings.config().backupRetention(), runId);
+        } catch (IOException e) {
+            IOException retention = new IOException("old backups could not be deleted (" + e.getMessage() + ")", e);
+            if (failure == null) {
+                failure = retention;
+            } else {
+                failure.addSuppressed(retention);
+                failure = new IOException(failure.getMessage() + "; " + retention.getMessage(), failure);
+            }
+        }
+        if (failure != null) {
+            throw new CleanupException(result, failure);
+        }
     }
 
     private static void applyAll(Path world, Journal.Plan plan, Set<Integer> done, RunListener listener)

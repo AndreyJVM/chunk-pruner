@@ -7,7 +7,6 @@ import fr.palawi.chunkpruner.core.engine.RunMode;
 import fr.palawi.chunkpruner.core.engine.Schedule;
 import fr.palawi.chunkpruner.core.engine.StartupRun;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,7 +20,7 @@ import java.util.Optional;
  * only happens at the next server startup.
  */
 public final class ServerCommands {
-    /** A prune is scheduled only after a dry run of the same world that is this recent. */
+    /** A prune is scheduled only after a dry run of the same world that is less than this old. */
     public static final Duration DRY_RUN_MAX_AGE = Duration.ofDays(7);
 
     private ServerCommands() {}
@@ -37,13 +36,17 @@ public final class ServerCommands {
     }
 
     public static Reply schedule(Path world, RunMode mode, Instant now) throws IOException {
-        Optional<Schedule> previous = Schedule.read(world);
-        String replaced = previous.map(
-                        s -> " It replaces the pending " + s.mode().id() + ".")
-                .orElse("");
+        String replaced;
+        try {
+            replaced = Schedule.read(world)
+                    .map(s -> " It replaces the pending " + s.mode().id() + ".")
+                    .orElse("");
+        } catch (IOException e) {
+            replaced = " It replaces " + Schedule.FILE_NAME + ", which could not be read.";
+        }
         if (mode == RunMode.PRUNE) {
             Optional<Run> dryRun = PastRuns.latestDryRun(world);
-            if (dryRun.isEmpty() || dryRun.get().startedAt().isBefore(now.minus(DRY_RUN_MAX_AGE))) {
+            if (dryRun.isEmpty() || !dryRun.get().startedAt().isAfter(now.minus(DRY_RUN_MAX_AGE))) {
                 return Reply.refused(
                         "Refused: a prune needs a dry run of this world from the last " + DRY_RUN_MAX_AGE.toDays()
                                 + " days.",
@@ -61,7 +64,13 @@ public final class ServerCommands {
     }
 
     public static Reply cancel(Path world) throws IOException {
-        Optional<Schedule> previous = Schedule.read(world);
+        Optional<Schedule> previous;
+        try {
+            previous = Schedule.read(world);
+        } catch (IOException e) {
+            Schedule.clear(world);
+            return Reply.ok(Schedule.FILE_NAME + " could not be read and is removed: nothing is scheduled now.");
+        }
         if (previous.isEmpty()) {
             return Reply.ok("Nothing is scheduled.");
         }
@@ -71,23 +80,33 @@ public final class ServerCommands {
 
     public static Reply status(Path world, Config config, Instant now) throws IOException {
         List<String> lines = new ArrayList<>();
-        if (Files.isRegularFile(world.resolve("chunkpruner").resolve("journal.json"))) {
+        if (StartupRun.hasUnfinishedRun(world)) {
             lines.add("An unfinished run will be finished at the next server startup.");
         }
-        Optional<Schedule> schedule = Schedule.read(world);
-        lines.add(schedule.map(s -> "Scheduled: a " + s.mode().id() + " at the next server startup (asked "
-                        + s.requestedAt() + ").")
-                .orElse("Scheduled: nothing."));
+        try {
+            lines.add(Schedule.read(world)
+                    .map(s -> "Scheduled: a " + s.mode().id() + " at the next server startup (asked " + s.requestedAt()
+                            + ").")
+                    .orElse("Scheduled: nothing."));
+        } catch (IOException e) {
+            lines.add("Scheduled: " + e.getMessage() + ". Nothing runs at startup until /chunkpruner cancel"
+                    + " removes it.");
+        }
         Optional<Run> last = PastRuns.latest(world);
         lines.add(last.map(r -> "Last run: " + r.runId() + ", " + r.mode() + " at " + r.context() + ". " + r.summary())
                 .orElse("Last run: none."));
         if (!config.autoPruneEnabled()) {
             lines.add("Auto-prune: off.");
         } else {
-            Instant next = StartupRun.nextAutoPrune(world, config);
-            String when = now.isBefore(next) ? "at the first startup after " + next : "at the next startup";
-            lines.add("Auto-prune: " + config.autoPruneMode() + " every " + config.autoPruneIntervalDays()
-                    + " days, next " + when + ".");
+            String every =
+                    "Auto-prune: " + config.autoPruneMode() + " every " + config.autoPruneIntervalDays() + " days";
+            try {
+                Instant next = StartupRun.nextAutoPrune(world, config);
+                String when = now.isBefore(next) ? "at the first startup after " + next : "at the next startup";
+                lines.add(every + ", next " + when + ".");
+            } catch (IOException e) {
+                lines.add(every + ", but " + e.getMessage() + ". It does not run until that file is deleted.");
+            }
         }
         return new Reply(true, lines);
     }

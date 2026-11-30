@@ -69,7 +69,8 @@ public final class SingleplayerRun {
                     Compression.detect(gameClasses),
                     ChunkPrunerMod.loader(),
                     ChunkPrunerMod.version(),
-                    listener);
+                    listener,
+                    RunSettings.defaultScanThreads());
             result = Engine.run(settings);
             LOGGER.info("Chunk Pruner: {} Report: {}", result.summary(), result.textReport());
             state = State.DONE;
