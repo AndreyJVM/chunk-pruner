@@ -87,12 +87,16 @@ public final class PrunerScreen extends Screen {
     private Component settings() {
         try {
             Config config = SingleplayerRun.configForDisplay();
+            // With a threshold above 0, chunks played in for less than it are pruned too (K1).
             return Texts.of(
-                    "chunkpruner.screen.settings",
+                    config.inhabitedThresholdTicks() == 0
+                            ? "chunkpruner.screen.settings"
+                            : "chunkpruner.screen.settings_threshold",
                     SingleplayerRun.configFileShown(this.minecraft.gameDirectory.toPath()),
                     config.protectRadiusChunks(),
                     config.protectNeighborRadiusChunks(),
-                    Component.translatable(config.backup() ? "options.on" : "options.off"));
+                    Component.translatable(config.backup() ? "options.on" : "options.off"),
+                    config.inhabitedThresholdTicks());
         } catch (Exception e) {
             return Texts.of("chunkpruner.screen.bad_settings", String.valueOf(e.getMessage()));
         }

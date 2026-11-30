@@ -2,6 +2,7 @@
   "chunkpruner.edit_world.button": "Prune unvisited chunks",
   "chunkpruner.screen.title": "Chunk Pruner",
   "chunkpruner.screen.settings": "Settings from %1$s: chunks that were played in are kept, with the chunks up to %2$s chunks from a player or the world spawn, and up to %3$s from a played chunk. Backup before pruning: %4$s.",
+  "chunkpruner.screen.settings_threshold": "Settings from %1$s: chunks that were played in for more than %5$s ticks (20 per second) are kept, with the chunks up to %2$s chunks from a player or the world spawn, and up to %3$s from a played chunk. Backup before pruning: %4$s.",
   "chunkpruner.screen.bad_settings": "The settings file cannot be read: %s",
   "chunkpruner.screen.ready": "Start with a dry run: it only writes a report. Prune is available once a dry run has finished here.",
   "chunkpruner.screen.ready_unfinished": "This world holds an interrupted prune. Dry run and Prune both finish it first, as it was planned, then report what it did.",
