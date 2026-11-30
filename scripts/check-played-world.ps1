@@ -125,12 +125,13 @@ function Get-StorageHashes {
     # SHA-256 of every region, entities and poi file of every dimension, by path in the world.
     param([string]$World)
     $hashes = @{}
-    Get-ChildItem -LiteralPath $World -Recurse -File | Where-Object {
-        $_.Directory.Name -in @('region', 'entities', 'poi') -and $_.FullName -notmatch '[\\/]chunkpruner[\\/]'
-    } | ForEach-Object {
+    Get-ChildItem -LiteralPath $World -Recurse -File | Where-Object { $_.Directory.Name -in @('region', 'entities', 'poi') } | ForEach-Object {
         $relative = $_.FullName.Substring($World.Length).TrimStart('\', '/').Replace('\', '/')
-        $hashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        if ($relative -notmatch '^chunkpruner/') {
+            $hashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
     }
+    if ($hashes.Count -eq 0) { throw "No region, entities or poi file found in $World." }
     return $hashes
 }
 
