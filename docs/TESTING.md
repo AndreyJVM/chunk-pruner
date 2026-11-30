@@ -10,6 +10,7 @@ Chunk Pruner handles world region files. A regression can destroy someone's data
 | Fixture tests | Behaviour against real files produced by the game | Every pull request |
 | Production-JAR smoke test | The packaged JAR on a real dedicated server for each band and loader | Every band on every pull request and every push to `dev` or `main` |
 | Dev-only test mod | Deliberately triggers the failures the mod handles, so the smoke test can reproduce them | Loaded only by the smoke harness, never published |
+| Real client checks | The played world path and the singleplayer screen in the real Minecraft client (`check-played-world.ps1`, `check-singleplayer-screen.ps1`) | By hand on a desktop, never in CI |
 
 The smoke test installs the loader's real dedicated server, drops the packaged JAR (and the dev-only test mod when a scenario needs it), boots the server, runs the scenario and checks the result in the files and logs. Dev runs (`runServer`, `runGameTestServer`) are not used as a release gate: they gave non-reproducible results across loader toolchains on Pala's Item Clear.
 
@@ -86,6 +87,18 @@ The smoke test only starts dedicated servers. E1 on the integrated server of sin
 5. Session lock on Linux (skipped on Windows, where `Get-FileHash` cannot open the region files the open game holds for writing): a copy of the played world is opened in singleplayer in the real client; the command line, with and without `--dry-run`, exits with code 3 and the message that the world is open, creates no `chunkpruner` folder and leaves every region, entities and poi file as it was. Once the game is closed, the dry run exits with code 0.
 
 Run on 2026-11-30 from 09:54 to 09:58 on Arch Linux with Hyprland, with the 1.21.1 Fabric JAR (parallel scan included): all five steps passed. The prune removed 3,881 chunks (20.2 MB) and kept 832 (600 played in, 8 near players or spawn, 6 holding structure starts, 2 with player entities, 216 next to played chunks), 22 of the removed chunks lay at the edges of the flown-over area, and the pruned chunk 2, 46 generated again when the real client flew there. With only K1, the room and the tower stayed and 600 chunks were kept as played in. Following `restore.txt` took 3 copy steps. The session lock and an interrupted prune on Windows are in Checks on Windows below.
+
+## Singleplayer screen with the real client
+
+`scripts/check-singleplayer-screen.ps1 -Jar <1.21.1 Fabric band JAR>` checks E2 in the real 1.21.1 Fabric client, with the same launcher and client folder as the played world check above. The client loads the band JAR and the test mod `testmod/screen-driver`, built by the script with the band's Gradle wrapper and never published (`check-release-artifacts.ps1` refuses its classes). The driver waits for the title screen, opens the Edit World screen of a copy of the committed 1.21.1 world the way the world list does, and presses the buttons the way a click does, on the game thread. It tells the script where it is with files in `build/singleplayer-screen/signals`, and takes screenshots in the client's `screenshots` folder.
+
+1. The Chunk Pruner button of the Edit World screen opens the screen, with its texts in English, and its dry run reports what a prune would remove and changes no region, entities or poi file.
+2. With the screen open, the command line refuses the world with exit code 3: the Edit World screen holds its session lock.
+3. Prune, then "Skip backup" on the vanilla backup prompt: the screen reports the chunks removed and the backup folder, no journal is left, and the region, entities and poi files are the same as after a command line prune of another copy of the world.
+
+Run on 2026-11-30 at 10:18 on Arch Linux with Hyprland: all three steps passed. Both runs removed 3,116 chunks (12.8 MB) and kept 586. The first run found the screen showing translation keys: without Fabric API, Fabric loads no mod resources, so the texts now carry the English of `en_us.json` as their fallback (ARCHITECTURE, Hook points).
+
+Not covered: the screens of 1.20.1 and 26.3 and the Forge and NeoForge loaders (read from the sources and built only; the 26.3 screen waits for the vanilla backup, which runs in the background there), the "Back up and continue" choice of the backup prompt, and the progress bar on screen, since the prune of this world ends before the screen updates its text. `BackupJournalFixtureTest` checks the region count the bar is drawn from.
 
 ## Checks on Windows
 
