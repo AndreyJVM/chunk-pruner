@@ -21,8 +21,8 @@ param(
 #      and every entity are still there, and a flown-over chunk that was pruned generates again;
 #   3. restore.txt followed on a second pruned copy: the world is byte for byte as before the prune;
 #   4. the session lock: with a copy open in the real client in singleplayer, the command line
-#      refuses with exit code 3, writes nothing and leaves the region files as they were (Linux and
-#      macOS only: Windows does not let the script read the files the game keeps open).
+#      refuses with exit code 3, writes nothing and leaves the region files as they were (not on
+#      Windows, which does not let the script read the files the game keeps open; checked on Linux).
 # The client opens windows on the desktop and closes them when its part is done. The work folders
 # are in build/played-world/. Works on Windows PowerShell 5.1 and on PowerShell 7; checked so far
 # on Linux with Hyprland.
