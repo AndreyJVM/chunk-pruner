@@ -86,7 +86,7 @@ public final class PrunerScreen extends Screen {
             Config config = SingleplayerRun.configForDisplay();
             return Texts.of(
                     "chunkpruner.screen.settings",
-                    SingleplayerRun.configFile().toString(),
+                    SingleplayerRun.configFileShown(this.minecraft.gameDirectory.toPath()),
                     config.protectRadiusChunks(),
                     config.protectNeighborRadiusChunks(),
                     Component.translatable(config.backup() ? "options.on" : "options.off"));

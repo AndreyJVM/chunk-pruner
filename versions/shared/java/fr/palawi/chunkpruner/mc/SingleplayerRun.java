@@ -122,7 +122,10 @@ public final class SingleplayerRun {
         return ChunkPrunerMod.config();
     }
 
-    public static Path configFile() {
-        return ChunkPrunerMod.configFile();
+    /** The config file, relative to the game folder when it lies inside it, as the screen shows it. */
+    public static String configFileShown(Path gameDirectory) {
+        Path file = ChunkPrunerMod.configFile().toAbsolutePath().normalize();
+        Path game = gameDirectory.toAbsolutePath().normalize();
+        return file.startsWith(game) ? game.relativize(file).toString() : file.toString();
     }
 }
