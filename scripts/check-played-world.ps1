@@ -326,27 +326,29 @@ $client = $null
 if ($OnWindows) {
     # The open game keeps its region files open, which Windows does not let this script read.
     Write-Host '  session lock: skipped on Windows (see docs/TESTING.md, Checks on Windows)'
-} else { try {
-    $client = Start-Player -GameDir $gameDir -World 'LockTest'
-    if (-not (Wait-RealClientLog -Client $client -Pattern 'Player joined the game|Player\[local[^\]]*\] logged in' -Seconds 300)) { throw 'The real client did not open the singleplayer world.' }
-    Start-Sleep -Seconds 5
-    $before = Get-StorageHashes -World $lockWorld
-    foreach ($arguments in @(@('--world', $lockWorld), @('--world', $lockWorld, '--dry-run'))) {
-        $refused = Invoke-Cli -Arguments $arguments
-        if ($refused.Code -ne 3) { throw "With the world open, the command line answered exit code $($refused.Code): $($refused.Output)" }
-        if ($refused.Output -notmatch 'is open in another program') { throw "With the world open, the command line refused for another reason: $($refused.Output)" }
-        Write-Host "  $(($refused.Output -split "`r?`n" | Where-Object { $_ } | Select-Object -First 1))"
+} else {
+    try {
+        $client = Start-Player -GameDir $gameDir -World 'LockTest'
+        if (-not (Wait-RealClientLog -Client $client -Pattern 'Player joined the game|Player\[local[^\]]*\] logged in' -Seconds 300)) { throw 'The real client did not open the singleplayer world.' }
+        Start-Sleep -Seconds 5
+        $before = Get-StorageHashes -World $lockWorld
+        foreach ($arguments in @(@('--world', $lockWorld), @('--world', $lockWorld, '--dry-run'))) {
+            $refused = Invoke-Cli -Arguments $arguments
+            if ($refused.Code -ne 3) { throw "With the world open, the command line answered exit code $($refused.Code): $($refused.Output)" }
+            if ($refused.Output -notmatch 'is open in another program') { throw "With the world open, the command line refused for another reason: $($refused.Output)" }
+            Write-Host "  $(($refused.Output -split "`r?`n" | Where-Object { $_ } | Select-Object -First 1))"
+        }
+        if (Test-Path -LiteralPath (Join-Path $lockWorld 'chunkpruner')) { throw 'The refused run wrote a chunkpruner folder.' }
+        Compare-Hashes -Expected $before -Actual (Get-StorageHashes -World $lockWorld) -What 'with the world open'
+        Close-RealClient -Client $client | Out-Null
+        $client = $null
+        $free = Invoke-Cli -Arguments @('--world', $lockWorld, '--dry-run')
+        if ($free.Code -ne 0) { throw "Once the game closed, the dry run answered exit code $($free.Code): $($free.Output)" }
+        $results += 'session lock: with the world open in the real client, prune and dry run exit with code 3 and write nothing; once it closes, the dry run runs'
+    } finally {
+        if ($client) { Stop-RealClientProcess -Client $client }
     }
-    if (Test-Path -LiteralPath (Join-Path $lockWorld 'chunkpruner')) { throw 'The refused run wrote a chunkpruner folder.' }
-    Compare-Hashes -Expected $before -Actual (Get-StorageHashes -World $lockWorld) -What 'with the world open'
-    Close-RealClient -Client $client | Out-Null
-    $client = $null
-    $free = Invoke-Cli -Arguments @('--world', $lockWorld, '--dry-run')
-    if ($free.Code -ne 0) { throw "Once the game closed, the dry run answered exit code $($free.Code): $($free.Output)" }
-    $results += 'session lock: with the world open in the real client, prune and dry run exit with code 3 and write nothing; once it closes, the dry run runs'
-} finally {
-    if ($client) { Stop-RealClientProcess -Client $client }
-} }
+}
 
 Write-Host 'Played world checks:' -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
