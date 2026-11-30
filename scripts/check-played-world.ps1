@@ -16,7 +16,8 @@ param(
 # chest, two named animals, an armor stand and an item frame where the real client stands, a
 # cobblestone tower where the join client stands, and flies the real client over a line of chunks.
 # Then:
-#   1. dry run and prune of a copy with `java -jar <Jar>`;
+#   1. dry run and prune of a copy with `java -jar <Jar>`, and a prune of another copy with only the
+#      played-in rule (K1) on, which must still keep the room and the tower;
 #   2. that copy opened on the vanilla server with the real client: every build, the chest items
 #      and every entity are still there, and a flown-over chunk that was pruned generates again;
 #   3. restore.txt followed on a second pruned copy: the world is byte for byte as before the prune;
