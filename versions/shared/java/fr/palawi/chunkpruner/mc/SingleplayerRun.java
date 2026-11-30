@@ -3,6 +3,7 @@ package fr.palawi.chunkpruner.mc;
 import fr.palawi.chunkpruner.core.ModInfo;
 import fr.palawi.chunkpruner.core.anvil.Compression;
 import fr.palawi.chunkpruner.core.config.Config;
+import fr.palawi.chunkpruner.core.engine.CleanupException;
 import fr.palawi.chunkpruner.core.engine.Engine;
 import fr.palawi.chunkpruner.core.engine.Engine.RunResult;
 import fr.palawi.chunkpruner.core.engine.FreeSpace;
@@ -10,6 +11,7 @@ import fr.palawi.chunkpruner.core.engine.RunContext;
 import fr.palawi.chunkpruner.core.engine.RunListener;
 import fr.palawi.chunkpruner.core.engine.RunMode;
 import fr.palawi.chunkpruner.core.engine.RunSettings;
+import fr.palawi.chunkpruner.core.engine.StartupRun;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.concurrent.atomic.AtomicLong;
@@ -37,6 +39,7 @@ public final class SingleplayerRun {
     private volatile State state = State.RUNNING;
     private volatile RunResult result;
     private volatile String problem;
+    private volatile String cleanupProblem;
 
     private SingleplayerRun(RunMode mode) {
         this.mode = mode;
@@ -83,9 +86,16 @@ public final class SingleplayerRun {
             result = Engine.run(settings);
             LOGGER.info("Chunk Pruner: {} Report: {}", result.summary(), result.textReport());
             state = State.DONE;
-        } catch (Exception e) {
+        } catch (CleanupException e) {
+            // The run is done; only clearing the schedule or the retention failed after it.
+            LOGGER.error("Chunk Pruner: the run from the singleplayer screen is done, but its last step failed", e);
+            result = e.result();
+            cleanupProblem = messageOf(e.getCause());
+            state = State.DONE;
+        } catch (Throwable e) {
+            // An Error too (out of memory on a large world): the screen must leave the running state.
             LOGGER.error("Chunk Pruner: the run from the singleplayer screen did not finish", e);
-            problem = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            problem = messageOf(e);
             state = State.FAILED;
         }
     }
@@ -105,6 +115,20 @@ public final class SingleplayerRun {
 
     public String problem() {
         return problem;
+    }
+
+    /** Set when the run is done but a step after it failed (the schedule or the retention). */
+    public String cleanupProblem() {
+        return cleanupProblem;
+    }
+
+    /** Whether the world holds an interrupted run, which any run finishes first (SPEC section 4). */
+    public static boolean hasUnfinishedRun(Path world) {
+        return StartupRun.hasUnfinishedRun(world);
+    }
+
+    private static String messageOf(Throwable e) {
+        return e == null || e.getMessage() == null ? String.valueOf(e) : e.getMessage();
     }
 
     /** Regions rewritten so far by a prune. */

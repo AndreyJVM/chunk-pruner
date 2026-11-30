@@ -4,6 +4,7 @@
   "chunkpruner.screen.settings": "Settings from %1$s: chunks that were played in are kept, with the chunks up to %2$s chunks from a player or the world spawn, and up to %3$s from a played chunk. Backup before pruning: %4$s.",
   "chunkpruner.screen.bad_settings": "The settings file cannot be read: %s",
   "chunkpruner.screen.ready": "Start with a dry run: it only writes a report. Prune is available once a dry run has finished here.",
+  "chunkpruner.screen.ready_unfinished": "This world holds an interrupted prune. Dry run and Prune both finish it first, as it was planned, then report what it did.",
   "chunkpruner.screen.dry_run": "Dry run",
   "chunkpruner.screen.prune": "Prune",
   "chunkpruner.screen.dry_run_running": "Dry run in progress...",
@@ -12,6 +13,8 @@
   "chunkpruner.screen.dry_run_done": "A prune would remove %1$s unvisited chunks (%2$s) and keep %3$s.",
   "chunkpruner.screen.prune_done": "Removed %1$s unvisited chunks (%2$s), kept %3$s. Backup in %4$s.",
   "chunkpruner.screen.prune_done_no_backup": "Removed %1$s unvisited chunks (%2$s), kept %3$s. No backup was made.",
+  "chunkpruner.screen.resumed_done": "An interrupted prune was finished first: %s",
+  "chunkpruner.screen.cleanup_failed": "Its last step failed: %s",
   "chunkpruner.screen.failed": "The run did not finish: %s",
   "chunkpruner.backup.title": "Back up the world first?",
   "chunkpruner.backup.description": "Chunk Pruner backs up the region files it changes in any case. A full backup also keeps the rest of the world."

@@ -1,6 +1,7 @@
 package fr.palawi.chunkpruner.client;
 
 import fr.palawi.chunkpruner.core.config.Config;
+import fr.palawi.chunkpruner.core.engine.Engine;
 import fr.palawi.chunkpruner.core.engine.RunMode;
 import fr.palawi.chunkpruner.core.report.RunReport;
 import fr.palawi.chunkpruner.mc.SingleplayerRun;
@@ -97,12 +98,16 @@ public final class PrunerScreen extends Screen {
 
     private Component status() {
         if (run == null) {
-            return Texts.of("chunkpruner.screen.ready");
+            return SingleplayerRun.hasUnfinishedRun(access.getLevelPath(LevelResource.ROOT))
+                    ? Texts.of("chunkpruner.screen.ready_unfinished")
+                    : Texts.of("chunkpruner.screen.ready");
         }
-        if (run.state() == SingleplayerRun.State.FAILED) {
+        // Read once: the run thread may change it between two reads.
+        SingleplayerRun.State state = run.state();
+        if (state == SingleplayerRun.State.FAILED) {
             return Texts.of("chunkpruner.screen.failed", String.valueOf(run.problem()));
         }
-        if (run.state() == SingleplayerRun.State.RUNNING) {
+        if (state == SingleplayerRun.State.RUNNING) {
             if (run.mode() == RunMode.DRY_RUN) {
                 return Texts.of("chunkpruner.screen.dry_run_running");
             }
@@ -111,7 +116,19 @@ public final class PrunerScreen extends Screen {
                     : Texts.of(
                             "chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
         }
-        RunReport report = run.result().report();
+        Component done = finished(run.result());
+        String cleanup = run.cleanupProblem();
+        return cleanup == null
+                ? done
+                : done.copy().append(" ").append(Texts.of("chunkpruner.screen.cleanup_failed", cleanup));
+    }
+
+    private Component finished(Engine.RunResult result) {
+        RunReport report = result.report();
+        if (report == null) {
+            // An interrupted run was finished from its journal; its report is the recorded one.
+            return Texts.of("chunkpruner.screen.resumed_done", result.summary());
+        }
         String removed = String.format(Locale.ROOT, "%,d", report.pruned());
         String size = String.format(
                 Locale.ROOT, "%.1f MB", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
@@ -161,7 +178,10 @@ public final class PrunerScreen extends Screen {
         SingleplayerRun.State state = run.state();
         if (state != shown) {
             shown = state;
-            if (state == SingleplayerRun.State.DONE && run.mode() == RunMode.DRY_RUN) {
+            // A dry run that only finished an interrupted run has no plan to show, so Prune waits.
+            if (state == SingleplayerRun.State.DONE
+                    && run.mode() == RunMode.DRY_RUN
+                    && run.result().report() != null) {
                 dryRunDone = true;
             }
             this.rebuildWidgets();
