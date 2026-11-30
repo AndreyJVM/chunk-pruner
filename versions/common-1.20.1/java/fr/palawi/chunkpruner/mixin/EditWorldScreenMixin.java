@@ -1,6 +1,7 @@
 package fr.palawi.chunkpruner.mixin;
 
 import fr.palawi.chunkpruner.client.PrunerScreen;
+import fr.palawi.chunkpruner.client.Texts;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
@@ -30,7 +31,7 @@ abstract class EditWorldScreenMixin extends Screen {
     @Inject(method = "init", at = @At("TAIL"))
     private void chunkpruner$addButton(CallbackInfo ci) {
         this.addRenderableWidget(Button.builder(
-                        Component.translatable("chunkpruner.edit_world.button"),
+                        Texts.of("chunkpruner.edit_world.button"),
                         b -> this.minecraft.setScreen(new PrunerScreen(this, levelAccess)))
                 .bounds(this.width / 2 - 100, this.height / 4 + 144 + 5 + 24, 200, 20)
                 .build());

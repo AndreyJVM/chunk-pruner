@@ -2,6 +2,7 @@ package fr.palawi.chunkpruner.mixin;
 
 import fr.palawi.chunkpruner.client.PrunerScreen;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
+import fr.palawi.chunkpruner.client.Texts;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.layouts.LinearLayout;
@@ -39,7 +40,7 @@ abstract class EditWorldScreenMixin extends Screen {
             BooleanConsumer callback,
             CallbackInfo ci) {
         Button button = Button.builder(
-                        Component.translatable("chunkpruner.edit_world.button"),
+                        Texts.of("chunkpruner.edit_world.button"),
                         b -> minecraft.gui.setScreen(new PrunerScreen(this, levelAccess)))
                 .width(200)
                 .build();

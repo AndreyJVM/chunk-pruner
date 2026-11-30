@@ -38,7 +38,7 @@ public final class PrunerScreen extends Screen {
     private int barTop;
 
     public PrunerScreen(Screen parent, LevelStorageSource.LevelStorageAccess access) {
-        super(Component.translatable("chunkpruner.screen.title"));
+        super(Texts.of("chunkpruner.screen.title"));
         this.parent = parent;
         this.access = access;
     }
@@ -53,12 +53,12 @@ public final class PrunerScreen extends Screen {
         int y = this.height - 28;
         int x = this.width / 2 - 154;
         Button dryRun = Button.builder(
-                        Component.translatable("chunkpruner.screen.dry_run"), b -> begin(RunMode.DRY_RUN))
+                        Texts.of("chunkpruner.screen.dry_run"), b -> begin(RunMode.DRY_RUN))
                 .bounds(x, y, 100, 20)
                 .build();
         dryRun.active = !running;
         this.addRenderableWidget(dryRun);
-        Button prune = Button.builder(Component.translatable("chunkpruner.screen.prune"), b -> askForBackup())
+        Button prune = Button.builder(Texts.of("chunkpruner.screen.prune"), b -> askForBackup())
                 .bounds(x + 104, y, 100, 20)
                 .build();
         prune.active = dryRunDone && !running;
@@ -84,31 +84,31 @@ public final class PrunerScreen extends Screen {
     private Component settings() {
         try {
             Config config = SingleplayerRun.configForDisplay();
-            return Component.translatable(
+            return Texts.of(
                     "chunkpruner.screen.settings",
                     SingleplayerRun.configFile().toString(),
                     config.protectRadiusChunks(),
                     config.protectNeighborRadiusChunks(),
                     Component.translatable(config.backup() ? "options.on" : "options.off"));
         } catch (Exception e) {
-            return Component.translatable("chunkpruner.screen.bad_settings", String.valueOf(e.getMessage()));
+            return Texts.of("chunkpruner.screen.bad_settings", String.valueOf(e.getMessage()));
         }
     }
 
     private Component status() {
         if (run == null) {
-            return Component.translatable("chunkpruner.screen.ready");
+            return Texts.of("chunkpruner.screen.ready");
         }
         if (run.state() == SingleplayerRun.State.FAILED) {
-            return Component.translatable("chunkpruner.screen.failed", String.valueOf(run.problem()));
+            return Texts.of("chunkpruner.screen.failed", String.valueOf(run.problem()));
         }
         if (run.state() == SingleplayerRun.State.RUNNING) {
             if (run.mode() == RunMode.DRY_RUN) {
-                return Component.translatable("chunkpruner.screen.dry_run_running");
+                return Texts.of("chunkpruner.screen.dry_run_running");
             }
             return run.regionsToRewrite() < 0
-                    ? Component.translatable("chunkpruner.screen.prune_preparing")
-                    : Component.translatable(
+                    ? Texts.of("chunkpruner.screen.prune_preparing")
+                    : Texts.of(
                             "chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
         }
         RunReport report = run.result().report();
@@ -117,11 +117,11 @@ public final class PrunerScreen extends Screen {
                 Locale.ROOT, "%.1f MB", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
         String kept = String.format(Locale.ROOT, "%,d", report.kept());
         if (run.mode() == RunMode.DRY_RUN) {
-            return Component.translatable("chunkpruner.screen.dry_run_done", removed, size, kept);
+            return Texts.of("chunkpruner.screen.dry_run_done", removed, size, kept);
         }
         return report.backup() == null
-                ? Component.translatable("chunkpruner.screen.prune_done_no_backup", removed, size, kept)
-                : Component.translatable("chunkpruner.screen.prune_done", removed, size, kept, report.backup());
+                ? Texts.of("chunkpruner.screen.prune_done_no_backup", removed, size, kept)
+                : Texts.of("chunkpruner.screen.prune_done", removed, size, kept, report.backup());
     }
 
     private boolean running() {
@@ -141,8 +141,8 @@ public final class PrunerScreen extends Screen {
                         begin(RunMode.PRUNE);
                     }
                 },
-                Component.translatable("chunkpruner.backup.title"),
-                Component.translatable("chunkpruner.backup.description"),
+                Texts.of("chunkpruner.backup.title"),
+                Texts.of("chunkpruner.backup.description"),
                 false));
     }
 
