@@ -255,6 +255,23 @@ if ($gone.Count -eq 0) { throw 'No chunk at the edge of the flown-over area was 
 $target = $gone[[int]($gone.Count / 2)]
 Write-Host "  $($gone.Count) chunks at the edges of the flown-over area were pruned; chunk $($target -join ', ') is checked after reopening"
 $results += "prune: $summary"
+# The same prune with only the played-in rule (K1): with K2, K4, K5 and K8 off, nothing else keeps
+# the room or the tower, so they stay only if the command line reads the InhabitedTime the game wrote.
+$k1World = Join-Path $work 'pruned-k1'
+Copy-Item -LiteralPath $played -Destination $k1World -Recurse
+$k1Config = Join-Path $work 'k1-only.json'
+Set-Content -LiteralPath $k1Config -Encoding ASCII -Value '{ "protectRadiusChunks": 0, "protectNeighborRadiusChunks": 0, "protectStructures": false, "protectPlayerEntities": false }'
+$k1 = Invoke-Cli -Arguments @('--world', $k1World, '--config', $k1Config)
+if ($k1.Code -ne 0) { throw "The prune with only K1 failed: $($k1.Output)" }
+foreach ($chunk in $keptChunks) {
+    if (-not (Test-ChunkPresent -World $k1World -ChunkX $chunk[0] -ChunkZ $chunk[1])) { throw "With only K1, the prune removed played chunk $($chunk -join ', ')." }
+}
+$k1Report = @(Get-ChildItem -LiteralPath (Join-Path $k1World 'chunkpruner/reports') -Filter '*.json')
+if ($k1Report.Count -ne 1) { throw "The prune with only K1 wrote $($k1Report.Count) JSON reports." }
+$k1Kept = (Get-Content -LiteralPath $k1Report[0].FullName -Raw | ConvertFrom-Json).totals.keptByRule.K1.chunks
+if (-not ($k1Kept -gt 0)) { throw 'With only K1, the report keeps no chunk as played in.' }
+Write-Host "  with only K1: the room and the tower are kept, $k1Kept chunks played in"
+$results += "K1 alone: with K2, K4, K5 and K8 off, the prune keeps the room and the tower ($k1Kept chunks played in)"
 $restoreCopy = Join-Path $work 'restored'
 Copy-Item -LiteralPath $pruned -Destination $restoreCopy -Recurse
 
