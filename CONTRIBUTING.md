@@ -61,6 +61,7 @@ The scripts run on PowerShell 7 (`pwsh`, Windows, Linux or macOS) and on Windows
 ./scripts/check-powershell-compat.ps1                            the scripts parse on Windows PowerShell 5.1
 ./scripts/make-fixture-world.ps1 -Minecraft 1.21.1               make a fixture world on the vanilla server
 ./scripts/check-pruned-world.ps1 -Minecraft 1.21.1 -World <path> open a pruned copy of a world on the vanilla server
+./scripts/check-played-world.ps1 -Jar <1.21.1 band JAR>          prune a world played with the real client (needs a desktop)
 ./scripts/make-benchmark-world.ps1 -Minecraft 1.21.1 -Side 20    make the large normal-terrain world of the scan benchmark
 ```
 
