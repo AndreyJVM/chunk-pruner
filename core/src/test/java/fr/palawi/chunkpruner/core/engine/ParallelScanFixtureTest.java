@@ -71,7 +71,7 @@ class ParallelScanFixtureTest {
     /**
      * Returns the dry run report with one thread. Two threads keep at most four region files in
      * flight, fewer than the 6 or 8 of most fixture dimensions, so the window of reads moves along
-     * the files; four threads read up to eight at once.
+     * the files; four threads keep up to eight in flight.
      */
     private Map<String, Object> compare(Path source, String label) throws Exception {
         Map<String, Object> dryOne = dryRun(source, label + "-dry-1", 1);
