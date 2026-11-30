@@ -34,9 +34,9 @@ public final class ScanBenchmark {
         System.out.println(
                 "Java " + Runtime.version() + ", " + Runtime.getRuntime().availableProcessors()
                         + " hardware threads, max heap " + Runtime.getRuntime().maxMemory() / (1024 * 1024) + " MB");
+        Files.createDirectories(Path.of(System.getProperty("java.io.tmpdir")));
         for (int i = 2; i < args.length; i++) {
             Path source = Path.of(args[i]);
-            Files.createDirectories(Path.of(System.getProperty("java.io.tmpdir")));
             Path temp = Files.createTempDirectory("chunkpruner-benchmark");
             try {
                 Path world = FixtureWorlds.copy(source, temp.resolve("world"));
