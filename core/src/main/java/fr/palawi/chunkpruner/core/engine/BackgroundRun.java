@@ -87,7 +87,8 @@ public final class BackgroundRun {
         }
     }
 
-    private static String messageOf(Throwable e) {
+    /** The message a screen shows for {@code e}, never "null". */
+    public static String messageOf(Throwable e) {
         return e == null || e.getMessage() == null ? UNEXPECTED : e.getMessage();
     }
 
