@@ -184,6 +184,10 @@ public final class PrunerScreen extends Screen {
             return;
         }
         backupFailed = false;
+        if (mode == RunMode.PRUNE) {
+            // Each prune needs its own dry run first (SPEC section 8).
+            dryRunDone = false;
+        }
         run = SingleplayerRun.start(access.getLevelPath(LevelResource.ROOT), mode, Minecraft.class.getClassLoader());
         shown = BackgroundRun.State.RUNNING;
         this.rebuildWidgets();
