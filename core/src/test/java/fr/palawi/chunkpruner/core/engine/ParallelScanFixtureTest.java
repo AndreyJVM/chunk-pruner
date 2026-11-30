@@ -26,7 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The scan reads region files on several threads (ARCHITECTURE, Concurrency and safety): a run
- * with 4 threads must give the same report, the same warnings in the same order, and the same
+ * with 2 or 4 threads must give the same report, the same warnings in the same order, and the same
  * files as a run with one thread, on every fixture world, and on a copy with an unreadable region
  * file and a damaged chunk.
  */
@@ -68,19 +68,29 @@ class ParallelScanFixtureTest {
         assertTrue(warnings.contains(Warning.UNREADABLE_CHUNK), "the garbage made chunks unreadable");
     }
 
-    /** Returns the dry run report with one thread. */
+    /**
+     * Returns the dry run report with one thread. Two threads keep at most four region files in
+     * flight, fewer than the 6 or 8 of most fixture dimensions, so the window of reads moves along
+     * the files; four threads read up to eight at once.
+     */
     private Map<String, Object> compare(Path source, String label) throws Exception {
         Map<String, Object> dryOne = dryRun(source, label + "-dry-1", 1);
-        Map<String, Object> dryMany = dryRun(source, label + "-dry-4", 4);
-        assertEquals(dryOne, dryMany, "dry run report with 1 and 4 threads");
-
         Path one = prune(source, label + "-prune-1", 1);
-        Path many = prune(source, label + "-prune-4", 4);
-        assertEquals(withoutReports(one), withoutReports(many), "files after a prune with 1 and 4 threads");
-        assertEquals(
-                comparable(readJson(onlyReport(one))),
-                comparable(readJson(onlyReport(many))),
-                "prune report with 1 and 4 threads");
+        for (int threads : new int[] {2, 4}) {
+            assertEquals(
+                    dryOne,
+                    dryRun(source, label + "-dry-" + threads, threads),
+                    "dry run report with 1 and " + threads + " threads");
+            Path many = prune(source, label + "-prune-" + threads, threads);
+            assertEquals(
+                    withoutReports(one),
+                    withoutReports(many),
+                    "files after a prune with 1 and " + threads + " threads");
+            assertEquals(
+                    comparable(readJson(onlyReport(one))),
+                    comparable(readJson(onlyReport(many))),
+                    "prune report with 1 and " + threads + " threads");
+        }
         return dryOne;
     }
 
