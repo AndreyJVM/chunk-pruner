@@ -108,6 +108,12 @@ public final class ScreenDriver implements ClientModInitializer {
                             || shows(game.screen, "chunkpruner.screen.prune_done_no_backup")
                             || shows(game.screen, "chunkpruner.screen.failed")));
             screenshot(game, "chunkpruner-prune.png");
+            String after = onGameThread(game, () -> active(game.screen, "chunkpruner.screen.prune")
+                    ? "Prune is active again after a prune, without a new dry run"
+                    : null);
+            if (after != null) {
+                throw new IllegalStateException(after);
+            }
             signal(signals, "prune-done", screenText(game));
             press(game, "gui.done");
             await(game, "the Edit World screen again", () -> game.screen instanceof EditWorldScreen);
