@@ -128,11 +128,11 @@ public final class PrunerScreen extends Screen {
     }
 
     private Component finished(Engine.RunResult result) {
-        RunReport report = result.report();
-        if (report == null) {
+        if (result.resumed()) {
             // An interrupted run was finished from its journal; its report is the recorded one.
             return Texts.of("chunkpruner.screen.resumed_done", result.summary());
         }
+        RunReport report = result.report();
         String removed = String.format(Locale.ROOT, "%,d", report.pruned());
         String size = String.format(
                 Locale.ROOT, "%.1f MB", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
@@ -211,7 +211,7 @@ public final class PrunerScreen extends Screen {
             // A dry run that only finished an interrupted run has no plan to show, so Prune waits.
             if (state == SingleplayerRun.State.DONE
                     && run.mode() == RunMode.DRY_RUN
-                    && run.result().report() != null) {
+                    && !run.result().resumed()) {
                 dryRunDone = true;
             }
             this.rebuildWidgets();

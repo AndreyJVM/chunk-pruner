@@ -194,9 +194,14 @@ class BackupJournalFixtureTest {
                 () -> Engine.run(
                         settings(world, Config.defaults(), RunMode.PRUNE).withListener(first)));
         RegionCounter resumed = new RegionCounter();
-        Engine.run(settings(world, Config.defaults(), RunMode.PRUNE).withListener(resumed));
+        Engine.RunResult result =
+                Engine.run(settings(world, Config.defaults(), RunMode.DRY_RUN).withListener(resumed));
         assertEquals(List.of(first.announced.get(0) - 1), resumed.announced);
         assertEquals(first.announced.get(0) - 1, resumed.done);
+        // The singleplayer screen shows such a run as resumed, with its recorded summary.
+        assertTrue(result.resumed(), "even a dry run finishes the interrupted prune first");
+        assertEquals(null, result.report());
+        assertTrue(result.summary().startsWith("Removed "), result.summary());
     }
 
     /** A file that changed after the run planned it stops the resume; the journal stays. */
