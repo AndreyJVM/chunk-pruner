@@ -1,6 +1,7 @@
 package fr.palawi.chunkpruner.client;
 
 import fr.palawi.chunkpruner.core.config.Config;
+import fr.palawi.chunkpruner.core.engine.BackgroundRun;
 import fr.palawi.chunkpruner.core.engine.Engine;
 import fr.palawi.chunkpruner.core.engine.RunMode;
 import fr.palawi.chunkpruner.core.report.RunReport;
@@ -32,8 +33,8 @@ public final class PrunerScreen extends Screen {
 
     private final Screen parent;
     private final LevelStorageSource.LevelStorageAccess access;
-    private SingleplayerRun run;
-    private SingleplayerRun.State shown;
+    private BackgroundRun run;
+    private BackgroundRun.State shown;
     private boolean dryRunDone;
     private boolean backupFailed;
     private int ticks;
@@ -107,11 +108,11 @@ public final class PrunerScreen extends Screen {
                     : Texts.of("chunkpruner.screen.ready");
         }
         // Read once: the run thread may change it between two reads.
-        SingleplayerRun.State state = run.state();
-        if (state == SingleplayerRun.State.FAILED) {
+        BackgroundRun.State state = run.state();
+        if (state == BackgroundRun.State.FAILED) {
             return Texts.of("chunkpruner.screen.failed", String.valueOf(run.problem()));
         }
-        if (state == SingleplayerRun.State.RUNNING) {
+        if (state == BackgroundRun.State.RUNNING) {
             if (run.mode() == RunMode.DRY_RUN) {
                 return Texts.of("chunkpruner.screen.dry_run_running");
             }
@@ -146,7 +147,7 @@ public final class PrunerScreen extends Screen {
     }
 
     private boolean running() {
-        return run != null && run.state() == SingleplayerRun.State.RUNNING;
+        return run != null && run.state() == BackgroundRun.State.RUNNING;
     }
 
     private void askForBackup() {
@@ -195,7 +196,7 @@ public final class PrunerScreen extends Screen {
         }
         backupFailed = false;
         run = SingleplayerRun.start(access.getLevelPath(LevelResource.ROOT), mode, Minecraft.class.getClassLoader());
-        shown = SingleplayerRun.State.RUNNING;
+        shown = BackgroundRun.State.RUNNING;
         this.rebuildWidgets();
     }
 
@@ -205,17 +206,17 @@ public final class PrunerScreen extends Screen {
         if (run == null) {
             return;
         }
-        SingleplayerRun.State state = run.state();
+        BackgroundRun.State state = run.state();
         if (state != shown) {
             shown = state;
             // A dry run that only finished an interrupted run has no plan to show, so Prune waits.
-            if (state == SingleplayerRun.State.DONE
+            if (state == BackgroundRun.State.DONE
                     && run.mode() == RunMode.DRY_RUN
                     && !run.result().resumed()) {
                 dryRunDone = true;
             }
             this.rebuildWidgets();
-        } else if (state == SingleplayerRun.State.RUNNING && ++ticks % 20 == 0) {
+        } else if (state == BackgroundRun.State.RUNNING && ++ticks % 20 == 0) {
             this.rebuildWidgets();
         }
     }
