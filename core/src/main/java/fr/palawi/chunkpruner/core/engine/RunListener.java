@@ -19,4 +19,11 @@ public interface RunListener {
     RunListener NONE = (event, path) -> {};
 
     void event(String event, Path path);
+
+    /**
+     * Called once before the first region is rewritten, with the number of {@link #REGION_DONE}
+     * events that follow if the run finishes: the regions of the plan, or those still pending
+     * when an interrupted run is finished.
+     */
+    default void regionsToRewrite(int count) {}
 }

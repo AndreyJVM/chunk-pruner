@@ -190,6 +190,7 @@ public final class Engine {
 
     private static void applyAll(Path world, Journal.Plan plan, Set<Integer> done, RunListener listener)
             throws IOException {
+        listener.regionsToRewrite(plan.regions().size() - done.size());
         for (int i = 0; i < plan.regions().size(); i++) {
             if (done.contains(i)) {
                 continue;

@@ -149,6 +149,56 @@ class BackupJournalFixtureTest {
         }
     }
 
+    /** Counts what a run tells its listener: the regions it announces and the regions it finishes. */
+    private static final class RegionCounter implements RunListener {
+        final List<Integer> announced = new java.util.ArrayList<>();
+        int done;
+        boolean stopAfterFirst;
+
+        @Override
+        public void event(String event, Path path) {
+            if (event.equals(RunListener.REGION_DONE)) {
+                assertEquals(1, announced.size(), "the count comes before the first region");
+                done++;
+                if (stopAfterFirst) {
+                    throw new IllegalStateException("interrupted for the test");
+                }
+            }
+        }
+
+        @Override
+        public void regionsToRewrite(int count) {
+            announced.add(count);
+        }
+    }
+
+    /** The screen's progress bar: the count a prune announces is the number of regions it finishes. */
+    @Test
+    void aPruneAnnouncesTheRegionsItRewrites() throws Exception {
+        Path world = world("world");
+        RegionCounter counter = new RegionCounter();
+        Engine.run(settings(world, Config.defaults(), RunMode.PRUNE).withListener(counter));
+        assertEquals(1, counter.announced.size());
+        assertTrue(counter.done > 1, "the prune rewrites several regions");
+        assertEquals(counter.done, counter.announced.get(0));
+    }
+
+    /** A resumed run announces only the regions still pending. */
+    @Test
+    void aResumeAnnouncesThePendingRegions() throws Exception {
+        Path world = world("world");
+        RegionCounter first = new RegionCounter();
+        first.stopAfterFirst = true;
+        assertThrows(
+                IllegalStateException.class,
+                () -> Engine.run(
+                        settings(world, Config.defaults(), RunMode.PRUNE).withListener(first)));
+        RegionCounter resumed = new RegionCounter();
+        Engine.run(settings(world, Config.defaults(), RunMode.PRUNE).withListener(resumed));
+        assertEquals(List.of(first.announced.get(0) - 1), resumed.announced);
+        assertEquals(first.announced.get(0) - 1, resumed.done);
+    }
+
     /** A file that changed after the run planned it stops the resume; the journal stays. */
     @Test
     void aResumeStopsWhenAPendingFileChanged() throws Exception {
