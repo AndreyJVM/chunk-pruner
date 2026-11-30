@@ -455,7 +455,7 @@ public final class JoinBot {
     /**
      * Sends a play packet. The server may close the connection right after sending its disconnect
      * packet, while the client is still answering a keep-alive, a chunk batch or a teleport: a failed
-     * write then stops every later write and the position reports, and the client reads on, so that
+     * write then stops every later write, the position reports included, and the client reads on, so that
      * packet and its reason are not lost. A connection that is really gone ends the read with EOF.
      */
     private void sendInPlay(Buf buf) {
@@ -467,7 +467,6 @@ public final class JoinBot {
         } catch (IOException e) {
             log("send failed (" + e.getMessage() + "), reading on");
             writesFailed = true;
-            positionKnown = false;
         }
     }
 
