@@ -145,7 +145,8 @@ function Compare-Hashes {
 function Invoke-Cli {
     param([string[]]$Arguments)
     $result = Invoke-NativeCapture -FilePath $javaExe -Arguments (@('-jar', $Jar) + $Arguments)
-    Write-Host "  java -jar $(Split-Path -Leaf $Jar) $($Arguments -join ' ') -> exit $($result.Code)"
+    $shown = ($Arguments -join ' ').Replace($ProjectRoot + [IO.Path]::DirectorySeparatorChar, '')
+    Write-Host "  java -jar $(Split-Path -Leaf $Jar) $shown -> exit $($result.Code)"
     return $result
 }
 
