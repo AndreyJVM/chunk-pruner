@@ -98,7 +98,7 @@ Run on 2026-11-30 from 09:54 to 09:58 on Arch Linux with Hyprland, with the 1.21
 2. With the screen open, the command line refuses the world with exit code 3: the Edit World screen holds its session lock.
 3. Prune, then "Skip backup" on the vanilla backup prompt: the screen reports the chunks removed and the backup folder, no journal is left, and the region, entities and poi files are the same as after a command line prune of another copy of the world.
 
-Run on 2026-11-30 at 10:18 on Arch Linux with Hyprland: all three steps passed. Both runs removed 3,116 chunks (12.8 MB) and kept 586. The first run found the screen showing translation keys: without Fabric API, Fabric loads no mod resources, so the texts now carry the English of `en_us.json` as their fallback (ARCHITECTURE, Hook points).
+Run on 2026-11-30 at 10:44 on Arch Linux with Hyprland, with the JAR and driver of this branch: all three steps passed. Every passing run that day removed 3,116 chunks (12.8 MB) and kept 586. The first run found the screen showing translation keys: without Fabric API, Fabric loads no mod resources, so the texts now carry the English of `en_us.json` as their fallback (ARCHITECTURE, Hook points).
 
 Not covered: the screens of 1.20.1 and 26.3 and the Forge and NeoForge loaders (read from the sources and built only; on 26.3 the vanilla backup runs in the background behind its own waiting screen, and the Chunk Pruner screen comes back when it ends), the "Back up and continue" choice of the backup prompt and a failed world backup, a world holding an interrupted run, and the progress bar on screen, since the prune of this world ends before the screen updates its text. `BackupJournalFixtureTest` checks the region count the bar is drawn from.
 
