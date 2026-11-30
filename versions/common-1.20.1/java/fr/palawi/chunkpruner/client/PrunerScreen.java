@@ -4,8 +4,10 @@ import fr.palawi.chunkpruner.core.config.Config;
 import fr.palawi.chunkpruner.core.engine.BackgroundRun;
 import fr.palawi.chunkpruner.core.engine.Engine;
 import fr.palawi.chunkpruner.core.engine.RunMode;
+import fr.palawi.chunkpruner.core.engine.ScreenFlow;
 import fr.palawi.chunkpruner.core.report.RunReport;
 import fr.palawi.chunkpruner.mc.SingleplayerRun;
+import java.nio.file.Path;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -22,7 +24,8 @@ import net.minecraft.world.level.storage.LevelStorageSource;
 /**
  * E2 (SPEC section 8): the Chunk Pruner screen of the Edit World screen. It shows the settings,
  * runs a dry run, and offers the prune only after a dry run finished here; a prune starts with the
- * vanilla backup prompt. The run happens on its own thread ({@link SingleplayerRun}).
+ * vanilla backup prompt. What it offers and says comes from {@link ScreenFlow}; the run happens on
+ * its own thread ({@link SingleplayerRun}).
  */
 public final class PrunerScreen extends Screen {
     private static final int TEXT_WIDTH = 300;
@@ -33,10 +36,9 @@ public final class PrunerScreen extends Screen {
 
     private final Screen parent;
     private final LevelStorageSource.LevelStorageAccess access;
+    private final ScreenFlow flow = new ScreenFlow();
     private BackgroundRun run;
     private BackgroundRun.State shown;
-    private boolean dryRunDone;
-    private boolean backupFailed;
     private int ticks;
     private int barTop;
 
@@ -63,7 +65,7 @@ public final class PrunerScreen extends Screen {
         Button prune = Button.builder(Texts.of("chunkpruner.screen.prune"), b -> askForBackup())
                 .bounds(x + 104, y, 100, 20)
                 .build();
-        prune.active = dryRunDone && !running;
+        prune.active = flow.pruneEnabled(running);
         this.addRenderableWidget(prune);
         Button done = Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
                 .bounds(x + 208, y, 100, 20)
@@ -97,32 +99,39 @@ public final class PrunerScreen extends Screen {
                     Component.translatable(config.backup() ? "options.on" : "options.off"),
                     config.inhabitedThresholdTicks());
         } catch (Exception e) {
-            return Texts.of("chunkpruner.screen.bad_settings", String.valueOf(e.getMessage()));
+            return Texts.of("chunkpruner.screen.bad_settings", BackgroundRun.messageOf(e));
         }
     }
 
     private Component status() {
-        if (backupFailed) {
-            return Texts.of("chunkpruner.screen.backup_failed");
-        }
-        if (run == null) {
-            return SingleplayerRun.hasUnfinishedRun(access.getLevelPath(LevelResource.ROOT))
-                    ? Texts.of("chunkpruner.screen.ready_unfinished")
-                    : Texts.of("chunkpruner.screen.ready");
-        }
-        // Read once: the run thread may change it between two reads.
-        BackgroundRun.State state = run.state();
-        if (state == BackgroundRun.State.FAILED) {
-            return Texts.of("chunkpruner.screen.failed", String.valueOf(run.problem()));
-        }
-        if (state == BackgroundRun.State.RUNNING) {
-            if (run.mode() == RunMode.DRY_RUN) {
-                return Texts.of("chunkpruner.screen.dry_run_running");
-            }
-            return run.regionsToRewrite() < 0
-                    ? Texts.of("chunkpruner.screen.prune_preparing")
-                    : Texts.of("chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
-        }
+        // Read once: the run thread may change the state between two reads.
+        BackgroundRun.State state = run == null ? null : run.state();
+        ScreenFlow.Status status = flow.status(
+                state,
+                run == null ? null : run.mode(),
+                run == null ? -1 : run.regionsToRewrite(),
+                SingleplayerRun.hasUnfinishedRun(world()));
+        return switch (status) {
+            case READY -> Texts.of("chunkpruner.screen.ready");
+            case READY_UNFINISHED -> Texts.of("chunkpruner.screen.ready_unfinished");
+            case BACKUP_FAILED -> Texts.of("chunkpruner.screen.backup_failed");
+            case DRY_RUN_RUNNING -> Texts.of("chunkpruner.screen.dry_run_running");
+            case PRUNE_PREPARING -> Texts.of("chunkpruner.screen.prune_preparing");
+            case PRUNE_RUNNING ->
+                Texts.of("chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
+            case RESUME_PREPARING -> Texts.of("chunkpruner.screen.resume_preparing");
+            case RESUME_RUNNING ->
+                Texts.of("chunkpruner.screen.resume_running", run.regionsDone(), run.regionsToRewrite());
+            case FAILED -> Texts.of("chunkpruner.screen.failed", String.valueOf(run.problem()));
+            case FAILED_UNFINISHED ->
+                Texts.of("chunkpruner.screen.failed", String.valueOf(run.problem()))
+                        .append(" ")
+                        .append(Texts.of("chunkpruner.screen.ready_unfinished"));
+            case FINISHED -> finishedWithCleanup();
+        };
+    }
+
+    private Component finishedWithCleanup() {
         Component done = finished(run.result());
         String cleanup = run.cleanupProblem();
         return cleanup == null
@@ -148,6 +157,10 @@ public final class PrunerScreen extends Screen {
                 : Texts.of("chunkpruner.screen.prune_done", removed, size, kept, report.backup());
     }
 
+    private Path world() {
+        return access.getLevelPath(LevelResource.ROOT);
+    }
+
     private boolean running() {
         return run != null && run.state() == BackgroundRun.State.RUNNING;
     }
@@ -157,9 +170,10 @@ public final class PrunerScreen extends Screen {
                 this,
                 (backup, eraseCache) -> {
                     // A failed world backup stops the prune the player asked to back up first.
-                    backupFailed = backup && !EditWorldScreen.makeBackupAndShowToast(access);
+                    boolean prune =
+                            flow.backupAnswered(backup, backup && EditWorldScreen.makeBackupAndShowToast(access));
                     this.minecraft.setScreen(this);
-                    if (!backupFailed) {
+                    if (prune) {
                         begin(RunMode.PRUNE);
                     }
                 },
@@ -183,12 +197,8 @@ public final class PrunerScreen extends Screen {
         if (running()) {
             return;
         }
-        backupFailed = false;
-        if (mode == RunMode.PRUNE) {
-            // Each prune needs its own dry run first (SPEC section 8).
-            dryRunDone = false;
-        }
-        run = SingleplayerRun.start(access.getLevelPath(LevelResource.ROOT), mode, Minecraft.class.getClassLoader());
+        flow.started(SingleplayerRun.hasUnfinishedRun(world()));
+        run = SingleplayerRun.start(world(), mode, Minecraft.class.getClassLoader());
         shown = BackgroundRun.State.RUNNING;
         this.rebuildWidgets();
     }
@@ -202,11 +212,9 @@ public final class PrunerScreen extends Screen {
         BackgroundRun.State state = run.state();
         if (state != shown) {
             shown = state;
-            // A dry run that only finished an interrupted run has no plan to show, so Prune waits.
-            if (state == BackgroundRun.State.DONE
-                    && run.mode() == RunMode.DRY_RUN
-                    && !run.result().resumed()) {
-                dryRunDone = true;
+            if (state != BackgroundRun.State.RUNNING) {
+                flow.ended(
+                        state, run.mode(), run.result() != null && run.result().resumed());
             }
             this.rebuildWidgets();
         } else if (state == BackgroundRun.State.RUNNING && ++ticks % 20 == 0) {
@@ -223,7 +231,7 @@ public final class PrunerScreen extends Screen {
     }
 
     private void progressBar(GuiGraphics graphics) {
-        if (!running() || run.mode() != RunMode.PRUNE || run.regionsToRewrite() <= 0) {
+        if (run == null || !flow.showsProgress(run.state(), run.mode(), run.regionsToRewrite())) {
             return;
         }
         int left = this.width / 2 - BAR_WIDTH / 2;
