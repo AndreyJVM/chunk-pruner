@@ -34,6 +34,9 @@ param(
 $Minecraft = '1.21.1'
 $settings = Get-FixtureVersion $Minecraft
 $javaExe = Get-JavaExe -Version $settings.Java
+if (-not (Test-Path -LiteralPath $Jar -PathType Leaf)) { throw "No JAR at $Jar." }
+$help = Invoke-NativeCapture -FilePath $javaExe -Arguments @('-jar', $Jar, '--help')
+if ($help.Code -ne 0) { throw "java -jar $Jar --help answered exit code $($help.Code): $($help.Output)" }
 $launcherPath = Get-PortableMc -Launcher $Launcher
 $clientRoot = Get-ClientRoot -ClientRoot $ClientRoot
 $work = Join-Path $ProjectRoot 'build/played-world'
