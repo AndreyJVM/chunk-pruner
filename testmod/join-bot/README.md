@@ -4,7 +4,7 @@
 
 ## Origin
 
-It is a copy of the client written for Player Data Rescue (`testmod/join-bot/JoinBot.java` on its `dev` branch, commit `1171da1`, ADR-PDR-006 there), checked there on the eight Tier A dedicated servers. This copy is maintained here on its own. It differs from the original in its position reports and in the two fixes listed below. It reports its position after each teleport and then every second (`ServerboundMovePlayerPacket.PosRot`), and on 26.3 it ends each of those client ticks with `ServerboundClientTickEndPacket`.
+It is a copy of the client written for Player Data Rescue (`testmod/join-bot/JoinBot.java` on its `dev` branch, commit `1171da1`, ADR-PDR-006 there), checked there on the eight Tier A dedicated servers. This copy is maintained here on its own. It differs from the original in its position reports, in the two fixes listed below and in the extension of the second one. It reports its position after each teleport and then every second (`ServerboundMovePlayerPacket.PosRot`), and on 26.3 it ends each of those client ticks with `ServerboundClientTickEndPacket`.
 
 Two fixes made in Player Data Rescue on the same change (its pull request 4: commit `7f51aca`, and commits `0a310d7` and `caa27a9`) are carried over here:
 
@@ -12,6 +12,8 @@ Two fixes made in Player Data Rescue on the same change (its pull request 4: com
 - A position report that fails to write no longer ends the client with a network error. The server may close the connection right after its disconnect packet; the client then stops reporting and reads on, so it still logs the disconnect and its reason.
 
 Why the change: on 1.20.1 and 1.21.1, `ServerGamePacketListenerImpl.handleAcceptTeleportPacket` moves the player without moving the server's chunk tracking, which only follows a position packet (`handleMovePlayer`). With the original client, a player teleported with RCON `tp` stayed tracked at its join position: the destination only got the 3 by 3 chunks of the `POST_TELEPORT` ticket, and `fill` there answered "That position is not loaded". On 26.3 the server accepts one position packet per client tick and resets that limit on `ServerboundClientTickEndPacket`, so a second position packet without it disconnects the client with "Invalid move player packet received".
+
+This copy extends the second fix to every packet the client writes in the play phase (keep-alive and ping answers, chunk batch acknowledgements, teleport acceptance). A smoke run on `dev` (GitHub Actions run 46388551039, 1.21.1 Fabric) ended with "network error: Broken pipe" right after a teleport, before reading the kick. Position reports already went through the second fix, so the failed write was another play packet, sent after the server closed the connection; "Broken pipe" only comes from a write. After a failed write the client now writes nothing more and reads on.
 
 ## Packet ids and layouts
 
