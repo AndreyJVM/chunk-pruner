@@ -6,6 +6,7 @@ import fr.palawi.chunkpruner.core.report.RunReport;
 import fr.palawi.chunkpruner.mc.SingleplayerRun;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.MultiLineTextWidget;
 import net.minecraft.client.gui.screens.BackupConfirmScreen;
@@ -23,6 +24,10 @@ import net.minecraft.world.level.storage.LevelStorageSource;
  */
 public final class PrunerScreen extends Screen {
     private static final int TEXT_WIDTH = 300;
+    private static final int BAR_WIDTH = 300;
+    private static final int BAR_HEIGHT = 10;
+    // The colour vanilla's Optimize World screen gives the overworld's progress.
+    private static final int BAR_COLOR = 0xFF336622;
 
     private final Screen parent;
     private final LevelStorageSource.LevelStorageAccess access;
@@ -30,6 +35,7 @@ public final class PrunerScreen extends Screen {
     private SingleplayerRun.State shown;
     private boolean dryRunDone;
     private int ticks;
+    private int barTop;
 
     public PrunerScreen(Screen parent, LevelStorageSource.LevelStorageAccess access) {
         super(Component.translatable("chunkpruner.screen.title"));
@@ -42,7 +48,7 @@ public final class PrunerScreen extends Screen {
         int top = 20;
         top = text(this.title, top) + 12;
         top = text(settings(), top) + 16;
-        text(status(), top);
+        barTop = text(status(), top) + 8;
         boolean running = running();
         int y = this.height - 28;
         int x = this.width / 2 - 154;
@@ -97,9 +103,13 @@ public final class PrunerScreen extends Screen {
             return Component.translatable("chunkpruner.screen.failed", String.valueOf(run.problem()));
         }
         if (run.state() == SingleplayerRun.State.RUNNING) {
-            return run.mode() == RunMode.DRY_RUN
-                    ? Component.translatable("chunkpruner.screen.dry_run_running")
-                    : Component.translatable("chunkpruner.screen.prune_running", run.regionsDone());
+            if (run.mode() == RunMode.DRY_RUN) {
+                return Component.translatable("chunkpruner.screen.dry_run_running");
+            }
+            return run.regionsToRewrite() < 0
+                    ? Component.translatable("chunkpruner.screen.prune_preparing")
+                    : Component.translatable(
+                            "chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
         }
         RunReport report = run.result().report();
         String removed = String.format(Locale.ROOT, "%,d", report.pruned());
@@ -156,6 +166,23 @@ public final class PrunerScreen extends Screen {
         } else if (state == SingleplayerRun.State.RUNNING && ++ticks % 20 == 0) {
             this.rebuildWidgets();
         }
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.render(graphics, mouseX, mouseY, partialTick);
+        progressBar(graphics);
+    }
+
+    private void progressBar(GuiGraphics graphics) {
+        if (!running() || run.mode() != RunMode.PRUNE || run.regionsToRewrite() <= 0) {
+            return;
+        }
+        int left = this.width / 2 - BAR_WIDTH / 2;
+        int bottom = barTop + BAR_HEIGHT;
+        graphics.fill(left - 1, barTop - 1, left + BAR_WIDTH + 1, bottom + 1, 0xFF000000);
+        double share = Math.min(1.0, run.regionsDone() / (double) run.regionsToRewrite());
+        graphics.fill(left, barTop, left + (int) (BAR_WIDTH * share), bottom, BAR_COLOR);
     }
 
     @Override

@@ -33,6 +33,7 @@ public final class SingleplayerRun {
 
     private final RunMode mode;
     private final AtomicLong regionsDone = new AtomicLong();
+    private volatile long regionsToRewrite = -1;
     private volatile State state = State.RUNNING;
     private volatile RunResult result;
     private volatile String problem;
@@ -53,9 +54,17 @@ public final class SingleplayerRun {
     private void execute(Path world, ClassLoader gameClasses) {
         try {
             Config config = ChunkPrunerMod.config();
-            RunListener listener = (event, path) -> {
-                if (RunListener.REGION_DONE.equals(event)) {
-                    regionsDone.incrementAndGet();
+            RunListener listener = new RunListener() {
+                @Override
+                public void event(String event, Path path) {
+                    if (RunListener.REGION_DONE.equals(event)) {
+                        regionsDone.incrementAndGet();
+                    }
+                }
+
+                @Override
+                public void regionsToRewrite(int count) {
+                    regionsToRewrite = count;
                 }
             };
             RunSettings settings = new RunSettings(
@@ -101,6 +110,11 @@ public final class SingleplayerRun {
     /** Regions rewritten so far by a prune. */
     public long regionsDone() {
         return regionsDone.get();
+    }
+
+    /** Regions the prune rewrites in all, or -1 until its backup and journal are written. */
+    public long regionsToRewrite() {
+        return regionsToRewrite;
     }
 
     /** The settings the screen shows before a run. */
