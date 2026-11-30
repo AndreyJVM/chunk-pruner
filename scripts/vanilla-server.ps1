@@ -185,7 +185,7 @@ function Start-JoinBotProcess {
 
 function Assert-JoinBotKicked {
     # After an RCON kick the client must log the server's disconnect with its reason, even when a
-    # position report failed on the closed connection first.
+    # write failed on the closed connection first.
     param([System.Diagnostics.Process]$Process, [string]$WorkDir, [string]$Name, [string]$Reason)
     if (-not $Process.WaitForExit(30000)) { throw "The join bot $Name did not exit within 30 s of its kick." }
     # The overload without a timeout also waits for the redirected output to be written.

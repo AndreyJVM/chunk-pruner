@@ -192,6 +192,7 @@ public final class JoinBot {
     private boolean joined;
     private boolean loadedSent;
     private boolean positionKnown;
+    private boolean writesFailed;
     private long lastMoveSent;
     private double x;
     private double y;
@@ -257,7 +258,7 @@ public final class JoinBot {
                     return EXIT_STAYED;
                 }
                 if (positionKnown && now - lastMoveSent >= 1000) {
-                    reportPosition();
+                    sendPosition();
                 }
                 if (!joined && now >= deadline) {
                     log("timeout: not joined after " + timeoutSeconds + " s (phase " + phase + ")");
@@ -381,21 +382,21 @@ public final class JoinBot {
         if (id == profile.id("playDisconnect")) {
             return disconnected(profile.configurationPhase() ? readComponent(packet) : readString(packet));
         } else if (id == profile.id("playKeepAlive")) {
-            send(new Buf(profile.id("playKeepAliveOut")).i64(packet.readLong()));
+            sendInPlay(new Buf(profile.id("playKeepAliveOut")).i64(packet.readLong()));
         } else if (id == profile.id("playPing")) {
-            send(new Buf(profile.id("playPongOut")).i32(packet.readInt()));
+            sendInPlay(new Buf(profile.id("playPongOut")).i32(packet.readInt()));
         } else if (id == profile.id("playLogin")) {
             joined = true;
             log("joined the world");
             if (!profile.configurationPhase()) {
-                send(clientInformation(profile.id("playClientInformationOut")));
+                sendInPlay(clientInformation(profile.id("playClientInformationOut")));
             }
         } else if (id == profile.id("playPlayerPosition")) {
             acceptTeleport(packet);
         } else if (id == profile.id("playChunkBatchFinished")) {
-            send(new Buf(profile.id("playChunkBatchReceivedOut")).f32(64.0f));
+            sendInPlay(new Buf(profile.id("playChunkBatchReceivedOut")).f32(64.0f));
         } else if (id == profile.id("playStartConfiguration")) {
-            send(new Buf(profile.id("playConfigurationAcknowledgedOut")));
+            sendInPlay(new Buf(profile.id("playConfigurationAcknowledgedOut")));
             phase = Phase.CONFIGURATION;
             // Play packets are not allowed in the configuration phase; the next teleport resumes them.
             positionKnown = false;
@@ -441,27 +442,31 @@ public final class JoinBot {
         if (profile.teleportIdFirst()) {
             accept.f64(x).f64(y).f64(z).f32(yRot).f32(xRot);
         }
-        send(accept);
+        sendInPlay(accept);
         log(String.format(java.util.Locale.ROOT, "at %.1f %.1f %.1f", x, y, z));
         if (profile.id("playPlayerLoadedOut") >= 0 && joined && !loadedSent) {
-            send(new Buf(profile.id("playPlayerLoadedOut")));
+            sendInPlay(new Buf(profile.id("playPlayerLoadedOut")));
             loadedSent = true;
         }
         positionKnown = true;
-        reportPosition();
+        sendPosition();
     }
 
     /**
-     * Sends the position. The server may have closed the connection right after sending its
-     * disconnect packet: a failed write then stops the reports and the client reads on, so that
-     * packet and its reason are not lost.
+     * Sends a play packet. The server may close the connection right after sending its disconnect
+     * packet, while the client is still answering a keep-alive, a chunk batch or a teleport: a failed
+     * write then stops every later write, the position reports included, and the client reads on, so that
+     * packet and its reason are not lost. A connection that is really gone ends the read with EOF.
      */
-    private void reportPosition() {
+    private void sendInPlay(Buf buf) {
+        if (writesFailed) {
+            return;
+        }
         try {
-            sendPosition();
+            send(buf);
         } catch (IOException e) {
-            log("position report failed (" + e.getMessage() + "), reading on");
-            positionKnown = false;
+            log("send failed (" + e.getMessage() + "), reading on");
+            writesFailed = true;
         }
     }
 
@@ -471,9 +476,9 @@ public final class JoinBot {
      * client sends its position after each teleport, then every second, as a vanilla client does
      * when it stands still.
      */
-    private void sendPosition() throws IOException {
+    private void sendPosition() {
         // The last byte is 0, not on ground: a boolean on 1.20.1 and 1.21.1, a flag byte on 26.3.
-        send(new Buf(profile.id("playMovePlayerPosRotOut"))
+        sendInPlay(new Buf(profile.id("playMovePlayerPosRotOut"))
                 .f64(x)
                 .f64(y)
                 .f64(z)
@@ -483,7 +488,7 @@ public final class JoinBot {
         // On 26.3 the server accepts one position per client tick, and a client tick ends with this
         // packet. 1.20.1 and 1.21.1 have no such packet.
         if (profile.id("playClientTickEndOut") >= 0) {
-            send(new Buf(profile.id("playClientTickEndOut")));
+            sendInPlay(new Buf(profile.id("playClientTickEndOut")));
         }
         lastMoveSent = System.currentTimeMillis();
     }
