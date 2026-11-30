@@ -35,6 +35,7 @@ public final class PrunerScreen extends Screen {
     private SingleplayerRun run;
     private SingleplayerRun.State shown;
     private boolean dryRunDone;
+    private boolean backupFailed;
     private int ticks;
     private int barTop;
 
@@ -97,6 +98,9 @@ public final class PrunerScreen extends Screen {
     }
 
     private Component status() {
+        if (backupFailed) {
+            return Texts.of("chunkpruner.screen.backup_failed");
+        }
         if (run == null) {
             return SingleplayerRun.hasUnfinishedRun(access.getLevelPath(LevelResource.ROOT))
                     ? Texts.of("chunkpruner.screen.ready_unfinished")
@@ -149,24 +153,47 @@ public final class PrunerScreen extends Screen {
         this.minecraft.gui.setScreen(new BackupConfirmScreen(
                 () -> this.minecraft.gui.setScreen(this),
                 (backup, eraseCache) -> {
-                    this.minecraft.gui.setScreen(this);
                     if (backup) {
-                        // 26.3 makes the vanilla backup in the background.
+                        // 26.3 makes the world backup in the background behind its own waiting
+                        // screen, which has no button: this screen comes back once it is done.
                         EditWorldScreen.makeBackupAndShowToast(access)
-                                .thenAcceptAsync(made -> begin(RunMode.PRUNE), this.minecraft);
+                                .thenAcceptAsync(
+                                        made -> {
+                                            // A failed backup stops the prune the player asked to back up first.
+                                            backupFailed = !made;
+                                            this.minecraft.gui.setScreen(this);
+                                            if (made) {
+                                                begin(RunMode.PRUNE);
+                                            }
+                                        },
+                                        this.minecraft);
                     } else {
+                        backupFailed = false;
+                        this.minecraft.gui.setScreen(this);
                         begin(RunMode.PRUNE);
                     }
                 },
                 Texts.of("chunkpruner.backup.title"),
-                Texts.of("chunkpruner.backup.description"),
+                backupDescription(),
                 false));
+    }
+
+    /** The prompt says whether Chunk Pruner backs up the files it changes, as its settings say. */
+    private Component backupDescription() {
+        boolean own;
+        try {
+            own = SingleplayerRun.configForDisplay().backup();
+        } catch (Exception e) {
+            own = false;
+        }
+        return Texts.of(own ? "chunkpruner.backup.description" : "chunkpruner.backup.description_no_backup");
     }
 
     private void begin(RunMode mode) {
         if (running()) {
             return;
         }
+        backupFailed = false;
         run = SingleplayerRun.start(access.getLevelPath(LevelResource.ROOT), mode, Minecraft.class.getClassLoader());
         shown = SingleplayerRun.State.RUNNING;
         this.rebuildWidgets();
