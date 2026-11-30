@@ -1,5 +1,5 @@
 # Real game client helpers, dot-sourced after common.ps1 by the checks that need the real
-# Minecraft client (scripts/check-played-world.ps1). The client is started by the portablemc
+# Minecraft client (scripts/check-played-world.ps1, scripts/check-singleplayer-screen.ps1). The client is started by the portablemc
 # launcher with an offline account and opens a game window, so these checks run on a desktop,
 # never in CI. They follow the real client tooling of Player Data Rescue (scripts/real-client.ps1
 # on its dev branch, ADR-PDR-011 there). Written for Windows PowerShell 5.1 and PowerShell 7.
@@ -61,19 +61,23 @@ function Format-ProcessArgument {
 
 function Start-RealClient {
     # Starts the client as player $Name, joining 127.0.0.1:$Port or opening the singleplayer
-    # world $World of $GameDir. Returns once the launcher has started the game process.
+    # world $World of $GameDir, or on its title screen when neither is given. $JvmArgs are added to
+    # the game's Java command line. Returns once the launcher has started the game process.
     param([string]$Launcher, [string]$Root, [string]$Version, [string]$JavaExe, [string]$Name, [string]$GameDir,
-        [int]$Port, [string]$World)
+        [int]$Port, [string]$World, [string[]]$JvmArgs = @())
     Write-ClientOptions -GameDir $GameDir
     foreach ($stale in 'logs', 'crash-reports') {
         $path = Join-Path $GameDir $stale
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
     $output = Join-Path $GameDir 'launcher.out.log'
+    # portablemc splits --jvm-arg on commas.
+    $jvm = @('-Xmx2G') + $JvmArgs
+    foreach ($arg in $jvm) { if ($arg.Contains(',')) { throw "A JVM argument of the real client cannot hold a comma: $arg" } }
     $launchArgs = @('--main-dir', $Root, '--output', 'machine', 'start', '--mc-dir', $GameDir, '--jvm', $JavaExe,
-        '--jvm-arg=-Xmx2G', '-u', $Name)
+        "--jvm-arg=$($jvm -join ',')", '-u', $Name)
     if ($World) { $launchArgs += @('--join-world', $World) }
-    else { $launchArgs += @('--join-server', '127.0.0.1', '--join-server-port', "$Port") }
+    elseif ($Port -gt 0) { $launchArgs += @('--join-server', '127.0.0.1', '--join-server-port', "$Port") }
     $launchArgs += $Version
     $startArgs = @{
         FilePath               = $Launcher
@@ -105,6 +109,28 @@ function Start-RealClient {
         # A failure or Ctrl+C while waiting must not leave the launcher to open a game later.
         if (-not $client) { Stop-RealClientProcess -Client @{ Launcher = $launcherProcess; GamePid = 0 } }
     }
+}
+
+function Get-StorageHashes {
+    # SHA-256 of every region, entities and poi file of every dimension, by path in the world.
+    param([string]$World)
+    $hashes = @{}
+    Get-ChildItem -LiteralPath $World -Recurse -File | Where-Object { $_.Directory.Name -in @('region', 'entities', 'poi') } | ForEach-Object {
+        $relative = $_.FullName.Substring($World.Length).TrimStart('\', '/').Replace('\', '/')
+        if ($relative -notmatch '^chunkpruner/') {
+            $hashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    }
+    if ($hashes.Count -eq 0) { throw "No region, entities or poi file found in $World." }
+    return $hashes
+}
+
+function Compare-Hashes {
+    param([hashtable]$Expected, [hashtable]$Actual, [string]$What)
+    $diff = @()
+    foreach ($key in $Expected.Keys) { if ($Actual[$key] -ne $Expected[$key]) { $diff += $key } }
+    foreach ($key in $Actual.Keys) { if (-not $Expected.ContainsKey($key)) { $diff += "$key (new)" } }
+    if ($diff.Count -gt 0) { throw "$What`: $($diff.Count) files differ: $(($diff | Select-Object -First 5) -join ', ')" }
 }
 
 function Get-RealClientLog {

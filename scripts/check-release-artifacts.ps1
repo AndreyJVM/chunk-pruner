@@ -73,10 +73,10 @@ foreach ($band in (Get-VersionMatrix).bands) {
                     if ($entries -notcontains $entry) { throw "$($jar.Name) is missing $entry." }
                 }
                 # Test code never ships: any class of core/src/test (the fixture tools, one of which
-                # rewrites worlds), the join client and anything from testmod/.
+                # rewrites worlds), the join client, the screen driver and anything from testmod/.
                 $testFiles = @($entries | Where-Object {
                         $entry = $_
-                        $entry -like "$packagePath/core/fixture/*" -or $entry -like '*JoinBot*' -or $entry -like 'testmod/*' -or
+                        $entry -like "$packagePath/core/fixture/*" -or $entry -like '*JoinBot*' -or $entry -like 'testmod/*' -or $entry -like "$packagePath/driver/*" -or
                         @($testClassPrefixes | Where-Object { $entry -eq "$_.class" -or $entry.StartsWith("$_`$") }).Count -gt 0
                     })
                 if ($testFiles.Count -gt 0) { throw "$($jar.Name) contains test files: $($testFiles -join ', ')." }

@@ -1,0 +1,31 @@
+plugins {
+    id 'java'
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.4'
+}
+
+// The same Minecraft and loader as the 1.21.1 Fabric band, whose screen this mod drives.
+def band = new Properties()
+file('../../versions/1.21.1-fabric/gradle.properties').withInputStream { band.load(it) }
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${band.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${band.fabric_loader_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(band.java_release as int)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = band.java_release as int
+    options.encoding = 'UTF-8'
+}
+
+base {
+    archivesName = 'chunk-pruner-screen-driver'
+}

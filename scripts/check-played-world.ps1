@@ -125,28 +125,6 @@ function Test-ChunkPresent {
     return ($bytes[0] -ne 0 -or $bytes[1] -ne 0 -or $bytes[2] -ne 0 -or $bytes[3] -ne 0)
 }
 
-function Get-StorageHashes {
-    # SHA-256 of every region, entities and poi file of every dimension, by path in the world.
-    param([string]$World)
-    $hashes = @{}
-    Get-ChildItem -LiteralPath $World -Recurse -File | Where-Object { $_.Directory.Name -in @('region', 'entities', 'poi') } | ForEach-Object {
-        $relative = $_.FullName.Substring($World.Length).TrimStart('\', '/').Replace('\', '/')
-        if ($relative -notmatch '^chunkpruner/') {
-            $hashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-        }
-    }
-    if ($hashes.Count -eq 0) { throw "No region, entities or poi file found in $World." }
-    return $hashes
-}
-
-function Compare-Hashes {
-    param([hashtable]$Expected, [hashtable]$Actual, [string]$What)
-    $diff = @()
-    foreach ($key in $Expected.Keys) { if ($Actual[$key] -ne $Expected[$key]) { $diff += $key } }
-    foreach ($key in $Actual.Keys) { if (-not $Expected.ContainsKey($key)) { $diff += "$key (new)" } }
-    if ($diff.Count -gt 0) { throw "$What`: $($diff.Count) files differ: $(($diff | Select-Object -First 5) -join ', ')" }
-}
-
 function Invoke-Cli {
     param([string[]]$Arguments)
     $result = Invoke-NativeCapture -FilePath $javaExe -Arguments (@('-jar', $Jar) + $Arguments)
