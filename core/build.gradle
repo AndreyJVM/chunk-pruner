@@ -40,6 +40,11 @@ tasks.named('test', Test) {
     // worlds need more than the default 512 MB.
     maxHeapSize = '2g'
     systemProperty 'chunkpruner.fixtures', file('src/test/fixtures').absolutePath
+    // ScreenTextsTest reads the bands' sources and their English texts.
+    inputs.files(fileTree('../versions') {
+        include '**/*.java', 'shared/resources/assets/**'
+        exclude '**/build/**'
+    }).withPropertyName('bandTexts').withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 spotless {
