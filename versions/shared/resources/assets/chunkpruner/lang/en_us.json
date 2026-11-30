@@ -11,6 +11,7 @@
   "chunkpruner.screen.prune_running": "Pruning... %1$s of %2$s regions rewritten.",
   "chunkpruner.screen.dry_run_done": "A prune would remove %1$s unvisited chunks (%2$s) and keep %3$s.",
   "chunkpruner.screen.prune_done": "Removed %1$s unvisited chunks (%2$s), kept %3$s. Backup in %4$s.",
+  "chunkpruner.screen.prune_done_no_backup": "Removed %1$s unvisited chunks (%2$s), kept %3$s. No backup was made.",
   "chunkpruner.screen.failed": "The run did not finish: %s",
   "chunkpruner.backup.title": "Back up the world first?",
   "chunkpruner.backup.description": "Chunk Pruner backs up the region files it changes in any case. A full backup also keeps the rest of the world."

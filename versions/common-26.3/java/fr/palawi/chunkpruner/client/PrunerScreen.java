@@ -116,10 +116,12 @@ public final class PrunerScreen extends Screen {
         String size = String.format(
                 Locale.ROOT, "%.1f MB", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
         String kept = String.format(Locale.ROOT, "%,d", report.kept());
-        return run.mode() == RunMode.DRY_RUN
-                ? Component.translatable("chunkpruner.screen.dry_run_done", removed, size, kept)
-                : Component.translatable(
-                        "chunkpruner.screen.prune_done", removed, size, kept, String.valueOf(report.backup()));
+        if (run.mode() == RunMode.DRY_RUN) {
+            return Component.translatable("chunkpruner.screen.dry_run_done", removed, size, kept);
+        }
+        return report.backup() == null
+                ? Component.translatable("chunkpruner.screen.prune_done_no_backup", removed, size, kept)
+                : Component.translatable("chunkpruner.screen.prune_done", removed, size, kept, report.backup());
     }
 
     private boolean running() {
