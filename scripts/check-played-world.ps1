@@ -186,7 +186,7 @@ try {
     Start-Sleep -Seconds 40
 
     # The join client stands 400 blocks east, RCON builds a cobblestone tower next to it, and the
-    # join client stays about 35 s.
+    # join client stays until the real client has flown over the south line and come back.
     Install-JoinBotClasses -JavaExe $javaExe -Destination (Join-Path $serverDir 'join-bot')
     $botOffset = (Get-ServerLogText $serverDir).Length
     $bot = Start-JoinBotProcess -JavaExe $javaExe -ClassDir 'join-bot' -WorkDir $serverDir -Port $ServerPort `
