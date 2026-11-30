@@ -104,7 +104,7 @@ A command never prunes a running world directly.
 
 - A button on the vanilla Edit World screen opens the Chunk Pruner screen.
 - The screen shows the config summary, then a Dry run button, then the report summary. The Prune button is enabled only after a dry run in the same session. Pruning starts with the vanilla backup prompt, then shows a progress bar and the result.
-- All text uses translation keys. E1 and E3 work without the client part.
+- The screen's own texts use translation keys. A message that comes from the engine (an error, the recorded summary of a resumed run) is shown as the logs and reports give it, in English. E1 and E3 work without the client part.
 
 ## 9. Configuration (`config/chunkpruner.json`)
 
