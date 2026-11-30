@@ -1,8 +1,9 @@
 # Real game client helpers, dot-sourced after common.ps1 by the checks that need the real
 # Minecraft client (scripts/check-played-world.ps1, scripts/check-singleplayer-screen.ps1). The
 # client is started by the portablemc launcher with an offline account and opens a game window,
-# so these checks run on a desktop, never in CI. They follow the real client tooling of Player Data Rescue (scripts/real-client.ps1
-# on its dev branch, ADR-PDR-011 there). Written for Windows PowerShell 5.1 and PowerShell 7.
+# so these checks run on a desktop, never in CI. They follow the real client tooling of Player
+# Data Rescue (scripts/real-client.ps1 on its dev branch, ADR-PDR-011 there). Written for Windows
+# PowerShell 5.1 and PowerShell 7.
 
 $PortableMcVersion = '5.0.6'
 
