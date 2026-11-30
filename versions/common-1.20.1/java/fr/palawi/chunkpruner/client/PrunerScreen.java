@@ -147,7 +147,7 @@ public final class PrunerScreen extends Screen {
         RunReport report = result.report();
         String removed = String.format(Locale.ROOT, "%,d", report.pruned());
         String size = String.format(
-                Locale.ROOT, "%.1f MB", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
+                Locale.ROOT, "%.1f", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
         String kept = String.format(Locale.ROOT, "%,d", report.kept());
         if (run.mode() == RunMode.DRY_RUN) {
             return Texts.of("chunkpruner.screen.dry_run_done", removed, size, kept);
