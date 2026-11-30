@@ -69,6 +69,8 @@ public final class ScreenDriver implements ClientModInitializer {
                 return null;
             });
             await(game, "the Edit World screen", () -> game.screen instanceof EditWorldScreen);
+            Thread.sleep(500);
+            screenshot(game, "chunkpruner-edit-world.png");
             press(game, "chunkpruner.edit_world.button");
             await(game, "the Chunk Pruner screen", () -> isPrunerScreen(game.screen));
             signal(signals, "screen-open", screenText(game));
