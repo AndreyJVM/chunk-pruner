@@ -30,7 +30,7 @@ There are two layers:
 | Layer | Worlds | Where | Checked by |
 |---|---|---|---|
 | Committed | Superflat 1.20.1, 1.21.1 and 26.3, a small 1.21.1 world saved with `region-file-compression=lz4`, and one keep world per version (`<version>-keep`, made with `-Plan keep`) | `core/src/test/fixtures/worlds/<name>/world`, with a `NOTE.md` per world | the core tests, on every pull request |
-| Generated | One normal-terrain world per version, same script with `-LevelType normal` | `build/generated-worlds/`, made in the `Fixture worlds` CI job and never committed | the same S1, S2 and S6 tests, and the server check below |
+| Generated | One normal-terrain world per version, same script with `-LevelType normal` | `build/generated-worlds/`, made in the `Fixture worlds` CI job and never committed | the same S1, S2 and S6 tests, `ParallelScanFixtureTest`, and the server check below |
 
 A committed world is at most 2 MB as a zip archive. On disk they are about 15 MB each, because every chunk takes at least one 4 KiB sector and the start region of a vanilla server alone writes more than 2,000 chunks; git stores them compressed. The generated worlds have chunks over several sectors (up to 4 sectors in the local 1.21.1 run) and points of interest. The game writes a `.mcc` file only for a chunk of 1 MiB or more. None of the worlds made so far has one, and the CI job lists any it finds. A missing `.mcc` file is tested on a damaged copy (S6). `RegionEdgeFixtureTest` moves the data of real chunks to `.mcc` files the way the game stores a large chunk, and checks that they are read, pruned with their file or kept with it; it also covers a region whose entities file is cut and a region file cut inside its last chunk.
 
