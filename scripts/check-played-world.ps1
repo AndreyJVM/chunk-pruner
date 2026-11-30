@@ -322,8 +322,12 @@ try {
     Stop-ProcessTree $server
 }
 $log = Get-ServerLogText $serverDir
-$regionProblems = @($log -split "`r?`n" | Where-Object { $_ -match "Couldn't load chunk|invalid sector|is truncated|stream is missing|invalid chunk stream|wrong location" })
-if ($regionProblems.Count -gt 0) { throw "The reopened world logged region problems:`n$($regionProblems -join "`n")" }
+# The offline server still asks Mojang for its signing key and logs an error when the network fails.
+$regionProblems = @($log -split "`r?`n" | Where-Object {
+        ($_ -match '/ERROR\]' -and $_ -notmatch 'Yggdrasil Key Fetcher/ERROR\]') -or
+        $_ -match "Couldn't load chunk|invalid sector|is truncated|stream is missing|invalid chunk stream|wrong location"
+    })
+if ($regionProblems.Count -gt 0) { throw "The reopened world logged errors:`n$($regionProblems -join "`n")" }
 if (-not (Test-ChunkPresent -World (Join-Path $serverDir 'world') -ChunkX $target[0] -ChunkZ $target[1])) { throw "The pruned chunk $($target -join ', ') did not generate again." }
 $results += "flown over: pruned chunk $($target -join ', ') generated again when the real client flew there"
 
