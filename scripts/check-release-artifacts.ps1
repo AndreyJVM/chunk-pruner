@@ -65,7 +65,11 @@ foreach ($band in (Get-VersionMatrix).bands) {
         try {
             $jar = Get-ReleaseJar $band.loaders.$loaderName
             $metadataPath = Get-MetadataPath $loaderName
-            $required = @($metadataPath, "$packagePath/core/ModInfo.class", (Get-EntrypointClass $loaderName))
+            # The singleplayer screen (E2) and its texts; Forge builds the mod's resource pack only from a pack.mcmeta.
+            $required = @($metadataPath, "$packagePath/core/ModInfo.class", (Get-EntrypointClass $loaderName),
+                "$packagePath/mixin/EditWorldScreenMixin.class", "$packagePath/client/PrunerScreen.class",
+                'assets/chunkpruner/lang/en_us.json')
+            if ($loaderName -eq 'forge') { $required += 'pack.mcmeta' }
             $zip = [System.IO.Compression.ZipFile]::OpenRead($jar.FullName)
             try {
                 $entries = @($zip.Entries | ForEach-Object { $_.FullName })
