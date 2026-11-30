@@ -235,8 +235,13 @@ if ($prune.Code -ne 0) { throw "The prune failed: $($prune.Output)" }
 $summary = ($prune.Output -split "`r?`n" | Where-Object { $_ -match '^Removed ' } | Select-Object -First 1)
 if (-not $summary) { throw "The prune removed nothing: $($prune.Output)" }
 Write-Host "  $summary"
-$roomEnds = @([int][Math]::Floor(($ox - 4) / 16), [int][Math]::Floor(($ox + 4) / 16))
-foreach ($chunk in @(@($roomEnds[0], $base[1]), @($roomEnds[1], $base[1]), $tower)) {
+# The four corners of the room, which can lie in up to four chunks, and the tower.
+$keptChunks = @()
+foreach ($x in @(($ox - 4), ($ox + 4))) {
+    foreach ($z in @(($oz - 4), ($oz + 4))) { $keptChunks += , @([int][Math]::Floor($x / 16), [int][Math]::Floor($z / 16)) }
+}
+$keptChunks += , $tower
+foreach ($chunk in $keptChunks) {
     if (-not (Test-ChunkPresent -World $pruned -ChunkX $chunk[0] -ChunkZ $chunk[1])) { throw "The prune removed played chunk $($chunk -join ', ')." }
 }
 $flyChunkZ = [int][Math]::Floor($flyZ / 16)
@@ -264,10 +269,12 @@ try {
     Wait-PlayerJoined -Server $server -Client $client -Offset $offset
     Send-Rcon -Command "tp Player $ox $y $oz" -Pattern 'Teleported' | Out-Null
     Start-Sleep -Seconds 10
-    # Both ends of the room, which can lie in two chunks.
+    # The four corners of the room, which can lie in up to four chunks.
     foreach ($x in @(($ox - 4), ($ox + 4))) {
-        Send-Rcon -Command "execute if block $x $($y - 1) $oz minecraft:stone" -Pattern 'Test passed' | Out-Null
-        Send-Rcon -Command "execute if block $x $($y + 1) $oz minecraft:glass" -Pattern 'Test passed' | Out-Null
+        foreach ($z in @(($oz - 4), ($oz + 4))) {
+            Send-Rcon -Command "execute if block $x $($y - 1) $z minecraft:stone" -Pattern 'Test passed' | Out-Null
+            Send-Rcon -Command "execute if block $x $($y + 1) $z minecraft:glass" -Pattern 'Test passed' | Out-Null
+        }
     }
     $items = Send-Rcon -Command "data get block $($ox + 2) $y $($oz + 2) Items"
     foreach ($pattern in 'id: "minecraft:diamond"', 'count: 7', 'id: "minecraft:golden_apple"', 'count: 2') {
