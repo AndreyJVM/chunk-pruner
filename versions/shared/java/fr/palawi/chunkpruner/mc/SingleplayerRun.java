@@ -51,9 +51,14 @@ public final class SingleplayerRun {
             LOGGER.error("Chunk Pruner: the run from the singleplayer screen did not finish", run.failure());
             return;
         }
-        LOGGER.info("Chunk Pruner: {} Report: {}", run.result().summary(), run.result().textReport());
+        LOGGER.info(
+                "Chunk Pruner: {} Report: {}",
+                run.result().summary(),
+                run.result().textReport());
         if (run.cleanupProblem() != null) {
-            LOGGER.error("Chunk Pruner: the run from the singleplayer screen is done, but its last step failed", run.failure());
+            LOGGER.error(
+                    "Chunk Pruner: the run from the singleplayer screen is done, but its last step failed",
+                    run.failure());
         }
     }
 

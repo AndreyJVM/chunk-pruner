@@ -55,8 +55,7 @@ public final class PrunerScreen extends Screen {
         boolean running = running();
         int y = this.height - 28;
         int x = this.width / 2 - 154;
-        Button dryRun = Button.builder(
-                        Texts.of("chunkpruner.screen.dry_run"), b -> begin(RunMode.DRY_RUN))
+        Button dryRun = Button.builder(Texts.of("chunkpruner.screen.dry_run"), b -> begin(RunMode.DRY_RUN))
                 .bounds(x, y, 100, 20)
                 .build();
         dryRun.active = !running;
@@ -122,8 +121,7 @@ public final class PrunerScreen extends Screen {
             }
             return run.regionsToRewrite() < 0
                     ? Texts.of("chunkpruner.screen.prune_preparing")
-                    : Texts.of(
-                            "chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
+                    : Texts.of("chunkpruner.screen.prune_running", run.regionsDone(), run.regionsToRewrite());
         }
         Component done = finished(run.result());
         String cleanup = run.cleanupProblem();

@@ -35,7 +35,8 @@ public final class Texts {
     private static Map<String, String> english() {
         try (InputStream in = Texts.class.getResourceAsStream(ENGLISH_FILE)) {
             if (in == null) {
-                LOGGER.error("Chunk Pruner: {} is missing from the mod, the screen shows translation keys", ENGLISH_FILE);
+                LOGGER.error(
+                        "Chunk Pruner: {} is missing from the mod, the screen shows translation keys", ENGLISH_FILE);
                 return Map.of();
             }
             Map<String, String> texts = new HashMap<>();
