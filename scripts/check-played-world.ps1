@@ -21,8 +21,8 @@ param(
 #      and every entity are still there, and a flown-over chunk that was pruned generates again;
 #   3. restore.txt followed on a second pruned copy: the world is byte for byte as before the prune;
 #   4. the session lock: with a copy open in the real client in singleplayer, the command line
-#      refuses with exit code 3, writes nothing and leaves the region files as they were (not on
-#      Windows, which does not let the script read the files the game keeps open; checked on Linux).
+#      refuses with exit code 3, writes nothing and leaves the region files as they were (skipped
+#      on Windows, where Get-FileHash cannot open the files the game holds open; checked on Linux).
 # The client opens windows on the desktop and closes them when its part is done. The work folders
 # are in build/played-world/. Works on Windows PowerShell 5.1 and on PowerShell 7; checked so far
 # on Linux with Hyprland.
@@ -325,7 +325,8 @@ $lockWorld = Join-Path $saves 'LockTest'
 Copy-Item -LiteralPath $played -Destination $lockWorld -Recurse
 $client = $null
 if ($OnWindows) {
-    # The open game keeps its region files open, which Windows does not let this script read.
+    # Get-FileHash opens files with read sharing only, which Windows refuses for the region files
+    # the open game holds for writing.
     Write-Host '  session lock: skipped on Windows (see docs/TESTING.md, Checks on Windows)'
 } else {
     try {
