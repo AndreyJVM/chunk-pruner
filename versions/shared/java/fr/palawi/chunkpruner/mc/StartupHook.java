@@ -51,7 +51,8 @@ public final class StartupHook {
                         compression,
                         ChunkPrunerMod.loader(),
                         ChunkPrunerMod.version(),
-                        progress());
+                        progress(),
+                        RunSettings.defaultScanThreads());
             });
         } catch (StartupRefusedException e) {
             throw new IllegalStateException("Chunk Pruner: " + e.getMessage(), e);
