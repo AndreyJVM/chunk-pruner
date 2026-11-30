@@ -127,8 +127,9 @@ public final class SingleplayerRun {
         return StartupRun.hasUnfinishedRun(world);
     }
 
+    /** What the screen shows; the class and stack trace are in the game log. */
     private static String messageOf(Throwable e) {
-        return e == null || e.getMessage() == null ? String.valueOf(e) : e.getMessage();
+        return e == null || e.getMessage() == null ? "an unexpected error, see the game log" : e.getMessage();
     }
 
     /** Regions rewritten so far by a prune. */
