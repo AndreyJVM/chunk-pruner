@@ -170,6 +170,8 @@ public final class PrunerScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // 1.20.1 screens draw their own background.
+        this.renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
         progressBar(graphics);
     }
