@@ -54,7 +54,7 @@ class SafetyFixtureTest {
         return FixtureWorlds.copy(FixtureWorlds.committed("1.21.1"), temp.resolve("world"));
     }
 
-    /** S7: a second Java process holds session.lock, as a running game does. */
+    /** S7: a second Java process holds session.lock, as a running game does; prune and dry run refuse. */
     @Test
     void commandLineRefusesAWorldLockedByAnotherProcess() throws Exception {
         Path world = world();
@@ -77,8 +77,13 @@ class SafetyFixtureTest {
             } while (line != null && !line.equals("locked"));
             assertEquals("locked", line, "the second process took the lock");
 
-            assertEquals(CommandLine.EXIT_REFUSED, cli("--world", world.toString(), "--dry-run"));
-            assertTrue(err.toString(StandardCharsets.UTF_8).contains("is open in another program"), err.toString());
+            for (String[] args :
+                    new String[][] {{"--world", world.toString()}, {"--world", world.toString(), "--dry-run"}}) {
+                err.reset();
+                assertEquals(CommandLine.EXIT_REFUSED, cli(args), String.join(" ", args));
+                assertTrue(err.toString(StandardCharsets.UTF_8).contains("is open in another program"), err.toString());
+            }
+            assertFalse(Files.exists(world.resolve("chunkpruner")), "the refused runs made no chunkpruner folder");
         } finally {
             holder.getOutputStream().close();
             if (!holder.waitFor(30, TimeUnit.SECONDS)) {
