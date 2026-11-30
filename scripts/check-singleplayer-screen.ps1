@@ -1,18 +1,20 @@
 [CmdletBinding()]
 param(
-    # The 1.21.1 Fabric band JAR, loaded in the real client.
+    # The Fabric band JAR of that version, loaded in the real client.
     [Parameter(Mandatory)]
     [string]$Jar,
+    [ValidateSet('1.20.1', '1.21.1', '26.3')]
+    [string]$Minecraft = '1.21.1',
     [string]$Launcher,
     [string]$ClientRoot
 )
 
-# The singleplayer screen (E2) in the real 1.21.1 Fabric client (docs/TESTING.md, Singleplayer
-# screen). The client loads the band JAR and the test mod testmod/screen-driver, which opens the
-# Edit World screen of a copy of the committed 1.21.1 world, presses the Chunk Pruner button, runs a
-# dry run, then prunes after the vanilla world backup, and closes the game. The driver checks that
-# Prune waits for a dry run and that no button or Escape leaves the screen during a run. The script
-# checks:
+# The singleplayer screen (E2) in the real Fabric client of one Minecraft version (docs/TESTING.md,
+# Singleplayer screen). The client loads the band JAR and the test mod testmod/screen-driver, built
+# for that version, which opens the Edit World screen of a copy of the committed world of that
+# version, presses the Chunk Pruner button, runs a dry run, then prunes after the vanilla world
+# backup, and closes the game. The driver checks that Prune waits for a dry run, again after the
+# prune, and that no button or Escape leaves the screen during a run. The script checks:
 #   1. the screen opens from the Edit World button with its settings, and the dry run changes no
 #      region file;
 #   2. while the screen is open, the command line refuses the world (exit code 3): the Edit World
@@ -21,14 +23,13 @@ param(
 #      poi files as the command line prune of another copy, with its own backup and no journal
 #      left, and the client logs no Chunk Pruner error.
 # The client opens a window on the desktop and closes it when the driver is done. The work folder
-# is build/singleplayer-screen/. Works on Windows PowerShell 5.1 and on PowerShell 7; checked so
-# far on Linux with Hyprland.
+# is build/singleplayer-screen/<version>/. Works on Windows PowerShell 5.1 and on PowerShell 7;
+# checked so far on Linux with Hyprland.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'vanilla-server.ps1')
 . (Join-Path $PSScriptRoot 'real-client.ps1')
 
-$Minecraft = '1.21.1'
 $settings = Get-FixtureVersion $Minecraft
 $javaExe = Get-JavaExe -Version $settings.Java
 if (-not (Test-Path -LiteralPath $Jar -PathType Leaf)) { throw "No JAR at $Jar." }
@@ -38,12 +39,12 @@ if ($help.Code -ne 0) { throw "java -jar $Jar --help answered exit code $($help.
 $launcherPath = Get-PortableMc -Launcher $Launcher
 $clientRoot = Get-ClientRoot -ClientRoot $ClientRoot
 
-$band = (Get-VersionMatrix).bands | Where-Object { $_.id -eq '1.21-1.21.4' } | Select-Object -First 1
+$band = (Get-VersionMatrix).bands | Where-Object { $_.compileTarget -eq $Minecraft } | Select-Object -First 1
 $fabric = $band.loaders.fabric
 $bandDir = Get-BandDirectory $fabric
 $loaderVersion = (Get-BandProperties $fabric)['fabric_loader_version']
 
-$work = Join-Path $ProjectRoot 'build/singleplayer-screen'
+$work = Join-Path $ProjectRoot "build/singleplayer-screen/$Minecraft"
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 $gameDir = Join-Path $work 'client'
 $mods = Join-Path $gameDir 'mods'
@@ -52,7 +53,7 @@ New-Item -ItemType Directory -Path $mods -Force | Out-Null
 
 # The driver is built with the band's Gradle wrapper, against the band's Minecraft and loader.
 $driverDir = Join-Path $ProjectRoot 'testmod/screen-driver'
-Invoke-Gradle -ProjectDirectory $bandDir -GradleJava $fabric.gradleJava -Arguments @('-p', $driverDir, 'build', '-q')
+Invoke-Gradle -ProjectDirectory $bandDir -GradleJava $fabric.gradleJava -Arguments @('-p', $driverDir, 'build', '-q', "-Pminecraft=$Minecraft")
 Copy-Item -LiteralPath (Join-Path $driverDir 'build/libs/chunk-pruner-screen-driver.jar') -Destination $mods
 Copy-Item -LiteralPath $Jar -Destination $mods
 
