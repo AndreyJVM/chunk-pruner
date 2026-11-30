@@ -160,7 +160,7 @@ The server part holds the startup hook and the commands, and the client part hol
 ## Performance and measurements
 
 - The scan reads only headers and the needed fields, but decodes each payload to its end (a checksum or format error anywhere makes the chunk unreadable, K7). Memory stays bounded: at most twice `scanThreads` region files read or waiting to be added at once, a few decision bits per chunk, and the structure graph as packed longs.
-- Scan speed, measured on 2026-11-16 with `fr.palawi.chunkpruner.core.fixture.ScanBenchmark` (test sources; today `java -cp "$(cat core/build/fixture-classpath.txt)" fr.palawi.chunkpruner.core.fixture.ScanBenchmark 10 1 <world>...`, whose second argument, the scan thread counts, came later): dry runs with the default config, after one warm-up run, so the files are in the page cache and the numbers measure the engine, not the disk. Linux container, Intel Xeon at 2.10 GHz, OpenJDK 21.0.12, one thread.
+- Scan speed, measured on 2026-11-16 with `fr.palawi.chunkpruner.core.fixture.ScanBenchmark` (test sources; to run it again today: `java -cp "$(cat core/build/fixture-classpath.txt)" fr.palawi.chunkpruner.core.fixture.ScanBenchmark 10 1 <world>...`, the second argument, the scan thread counts, having been added later): dry runs with the default config, after one warm-up run, so the files are in the page cache and the numbers measure the engine, not the disk. Linux container, Intel Xeon at 2.10 GHz, OpenJDK 21.0.12, one thread.
 
 | World | Region files | Chunks | Mean dry run | Region files per second | Chunks per second |
 |---|---|---|---|---|---|
