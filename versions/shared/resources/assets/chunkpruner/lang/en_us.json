@@ -19,6 +19,7 @@
   "chunkpruner.screen.backup_failed": "The world backup failed, so nothing was pruned.",
   "chunkpruner.screen.failed": "The run did not finish: %s",
   "chunkpruner.backup.title": "Back up the world first?",
+  "chunkpruner.backup.confirm": "Back Up and Prune",
   "chunkpruner.backup.description": "Chunk Pruner backs up the region files it changes. A world backup also keeps the rest of the world.",
   "chunkpruner.backup.description_no_backup": "Chunk Pruner makes no backup of its own: backup is off in its settings. Without a world backup, the pruned chunks cannot be brought back."
 }
