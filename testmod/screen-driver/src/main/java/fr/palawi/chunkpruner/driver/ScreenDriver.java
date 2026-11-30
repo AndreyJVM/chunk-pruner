@@ -5,12 +5,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.MultiLineTextWidget;
@@ -25,10 +26,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Test tool for scripts/check-singleplayer-screen.ps1: in the real 1.21.1 client, opens the Edit
- * World screen of one world, presses the Chunk Pruner button, runs a dry run, waits for the
- * script's go-ahead, prunes after the vanilla world backup, then closes the screens and the game. It
- * presses buttons the way a click does ({@link AbstractButton#onPress}), on the game thread, and
+ * Test tool for scripts/check-singleplayer-screen.ps1: in the real client (1.20.1, 1.21.1 or 26.3,
+ * through {@link Game}), opens the Edit World screen of one world, presses the Chunk Pruner button,
+ * runs a dry run, waits for the script's go-ahead, prunes after the vanilla world backup, then
+ * closes the screens and the game. It presses buttons the way a click does ({@link AbstractButton#onPress}), on the game thread, and
  * tells the script where it is with files in a signal folder. Does nothing unless the system
  * properties {@code chunkpruner.driver.world} and {@code chunkpruner.driver.signals} are set.
  */
@@ -53,62 +54,67 @@ public final class ScreenDriver implements ClientModInitializer {
         Minecraft game = Minecraft.getInstance();
         try {
             // The resource loading overlay covers the screens until the game has loaded.
-            await(game, "the title screen", () -> game.screen instanceof TitleScreen && game.getOverlay() == null);
+            await(game, "the title screen", () -> Game.screen(game) instanceof TitleScreen && Game.loaded(game));
             onGameThread(game, () -> {
                 try {
                     LevelStorageSource.LevelStorageAccess access =
                             game.getLevelSource().createAccess(world);
                     // As the world list does: the screen's callback closes the world access.
-                    game.setScreen(EditWorldScreen.create(game, access, changed -> {
-                        access.safeClose();
-                        game.setScreen(new TitleScreen());
+                    Game.setScreen(game, Game.editWorld(game, access, () -> {
+                        Game.close(access);
+                        Game.setScreen(game, new TitleScreen());
                     }));
                 } catch (Exception e) {
                     throw new IllegalStateException("The Edit World screen did not open: " + e, e);
                 }
                 return null;
             });
-            await(game, "the Edit World screen", () -> game.screen instanceof EditWorldScreen);
+            await(game, "the Edit World screen", () -> Game.screen(game) instanceof EditWorldScreen);
             Thread.sleep(500);
             screenshot(game, "chunkpruner-edit-world.png");
             press(game, "chunkpruner.edit_world.button");
-            await(game, "the Chunk Pruner screen", () -> isPrunerScreen(game.screen));
+            await(game, "the Chunk Pruner screen", () -> isPrunerScreen(Game.screen(game)));
             signal(signals, "screen-open", screenText(game));
-            String before = onGameThread(game, () -> active(game.screen, "chunkpruner.screen.prune")
+            String before = onGameThread(game, () -> active(Game.screen(game), "chunkpruner.screen.prune")
                     ? "Prune is active before any dry run"
                     : null);
             if (before != null) {
                 throw new IllegalStateException(before);
             }
             pressAndCheckLocked(game, "chunkpruner.screen.dry_run");
-            await(game, "the end of the dry run", () -> shows(game.screen, "chunkpruner.screen.dry_run_done")
-                    || shows(game.screen, "chunkpruner.screen.failed"));
+            await(game, "the end of the dry run", () -> shows(Game.screen(game), "chunkpruner.screen.dry_run_done")
+                    || shows(Game.screen(game), "chunkpruner.screen.failed"));
             screenshot(game, "chunkpruner-dry-run.png");
             signal(signals, "dry-run-done", screenText(game));
             await(game, "the go-ahead to prune", () -> Files.exists(signals.resolve("go-prune")));
             press(game, "chunkpruner.screen.prune");
-            await(game, "the backup prompt", () -> game.screen instanceof BackupConfirmScreen);
-            pressAndCheckLocked(game, "selectWorld.backupJoinConfirmButton");
+            await(game, "the backup prompt", () -> Game.screen(game) instanceof BackupConfirmScreen);
+            if (Game.BACKUP_IN_BACKGROUND) {
+                press(game, Game.BACKUP_CONFIRM);
+                awaitRunAndCheckLocked(game);
+            } else {
+                pressAndCheckLocked(game, Game.BACKUP_CONFIRM);
+            }
             // A prune of a small world can end within a frame, so the bar is captured only when seen.
             long seenUntil = System.currentTimeMillis() + 10_000;
             while (System.currentTimeMillis() < seenUntil) {
-                if (onGameThread(game, () -> shows(game.screen, "chunkpruner.screen.prune_running"))) {
+                if (onGameThread(game, () -> shows(Game.screen(game), "chunkpruner.screen.prune_running"))) {
                     Thread.sleep(100);
                     screenshot(game, "chunkpruner-progress.png");
                     break;
                 }
-                if (onGameThread(game, () -> !shows(game.screen, "chunkpruner.screen.prune_preparing")
-                        && isPrunerScreen(game.screen))) {
+                if (onGameThread(game, () -> !shows(Game.screen(game), "chunkpruner.screen.prune_preparing")
+                        && isPrunerScreen(Game.screen(game)))) {
                     break;
                 }
                 Thread.sleep(20);
             }
-            await(game, "the end of the prune", () -> isPrunerScreen(game.screen)
-                    && (shows(game.screen, "chunkpruner.screen.prune_done")
-                            || shows(game.screen, "chunkpruner.screen.prune_done_no_backup")
-                            || shows(game.screen, "chunkpruner.screen.failed")));
+            await(game, "the end of the prune", () -> isPrunerScreen(Game.screen(game))
+                    && (shows(Game.screen(game), "chunkpruner.screen.prune_done")
+                            || shows(Game.screen(game), "chunkpruner.screen.prune_done_no_backup")
+                            || shows(Game.screen(game), "chunkpruner.screen.failed")));
             screenshot(game, "chunkpruner-prune.png");
-            String after = onGameThread(game, () -> active(game.screen, "chunkpruner.screen.prune")
+            String after = onGameThread(game, () -> active(Game.screen(game), "chunkpruner.screen.prune")
                     ? "Prune is active again after a prune, without a new dry run"
                     : null);
             if (after != null) {
@@ -116,9 +122,9 @@ public final class ScreenDriver implements ClientModInitializer {
             }
             signal(signals, "prune-done", screenText(game));
             press(game, "gui.done");
-            await(game, "the Edit World screen again", () -> game.screen instanceof EditWorldScreen);
+            await(game, "the Edit World screen again", () -> Game.screen(game) instanceof EditWorldScreen);
             press(game, "gui.cancel");
-            await(game, "the title screen again", () -> game.screen instanceof TitleScreen);
+            await(game, "the title screen again", () -> Game.screen(game) instanceof TitleScreen);
             signal(signals, "closed", "");
         } catch (Exception e) {
             LOGGER.error("Chunk Pruner screen driver stopped", e);
@@ -140,7 +146,7 @@ public final class ScreenDriver implements ClientModInitializer {
         long deadline = System.currentTimeMillis() + STEP_MILLIS;
         while (!onGameThread(game, done::getAsBoolean)) {
             if (System.currentTimeMillis() > deadline) {
-                throw new IllegalStateException("Timed out waiting for " + what + " on " + game.screen);
+                throw new IllegalStateException("Timed out waiting for " + what + " on " + Game.screen(game));
             }
             Thread.sleep(250);
         }
@@ -167,15 +173,10 @@ public final class ScreenDriver implements ClientModInitializer {
             if (pressed != null) {
                 return pressed;
             }
-            if (!isPrunerScreen(game.screen)) {
-                return "the Chunk Pruner screen is not shown after " + key + " but " + game.screen;
+            if (!isPrunerScreen(Game.screen(game))) {
+                return "the Chunk Pruner screen is not shown after " + key + " but " + Game.screen(game);
             }
-            for (String button : List.of("chunkpruner.screen.dry_run", "chunkpruner.screen.prune", "gui.done")) {
-                if (active(game.screen, button)) {
-                    return "the button " + button + " is active during a run";
-                }
-            }
-            return game.screen.shouldCloseOnEsc() ? "Escape closes the screen during a run" : null;
+            return lockedProblem(game);
         });
         if (problem != null) {
             throw new IllegalStateException(problem);
@@ -183,18 +184,64 @@ public final class ScreenDriver implements ClientModInitializer {
         LOGGER.info("Chunk Pruner screen driver: pressed {}, the screen is locked during the run", key);
     }
 
+    /**
+     * Where the world backup runs behind the game's own waiting screen (26.3), the prune starts in
+     * the game thread task that shows the Chunk Pruner screen again. The driver looks at the screen
+     * in a task of its own every frame, so it sees it in the first frame after that task, while the
+     * prune is still reading the world.
+     */
+    private static void awaitRunAndCheckLocked(Minecraft game) throws Exception {
+        long deadline = System.currentTimeMillis() + STEP_MILLIS;
+        while (true) {
+            Optional<String> problem = onGameThread(game, () -> isPrunerScreen(Game.screen(game))
+                    ? Optional.of(Objects.requireNonNullElse(lockedProblem(game), ""))
+                    : null);
+            if (problem != null) {
+                if (!problem.get().isEmpty()) {
+                    throw new IllegalStateException(problem.get());
+                }
+                LOGGER.info("Chunk Pruner screen driver: back after the world backup, the screen is locked");
+                return;
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw new IllegalStateException("Timed out waiting for the end of the world backup on "
+                        + Game.screen(game));
+            }
+        }
+    }
+
+    /** On the game thread: null when no button and no Escape leaves the screen of a running run. */
+    private static String lockedProblem(Minecraft game) {
+        Screen screen = Game.screen(game);
+        for (String done : List.of(
+                "chunkpruner.screen.dry_run_done",
+                "chunkpruner.screen.prune_done",
+                "chunkpruner.screen.prune_done_no_backup",
+                "chunkpruner.screen.failed")) {
+            if (shows(screen, done)) {
+                return "the run had already ended (" + done + ") when the screen was checked";
+            }
+        }
+        for (String button : List.of("chunkpruner.screen.dry_run", "chunkpruner.screen.prune", "gui.done")) {
+            if (active(screen, button)) {
+                return "the button " + button + " is active during a run";
+            }
+        }
+        return screen.shouldCloseOnEsc() ? "Escape closes the screen during a run" : null;
+    }
+
     /** On the game thread: presses the button, or says why it could not. */
     private static String pressNow(Minecraft game, String key) {
-        for (AbstractWidget widget : widgets(game.screen)) {
+        for (AbstractWidget widget : widgets(Game.screen(game))) {
             if (widget instanceof AbstractButton button && key.equals(keyOf(button))) {
                 if (!button.active) {
                     return "the button " + key + " is not active";
                 }
-                button.onPress();
+                Game.press(button);
                 return null;
             }
         }
-        return "no button " + key + " on " + game.screen;
+        return "no button " + key + " on " + Game.screen(game);
     }
 
     private static boolean active(Screen screen, String key) {
@@ -209,7 +256,7 @@ public final class ScreenDriver implements ClientModInitializer {
     private static String screenText(Minecraft game) throws Exception {
         return onGameThread(game, () -> {
             StringBuilder text = new StringBuilder();
-            for (AbstractWidget widget : widgets(game.screen)) {
+            for (AbstractWidget widget : widgets(Game.screen(game))) {
                 if (widget instanceof MultiLineTextWidget) {
                     text.append(widget.getMessage().getString()).append('\n');
                 }
@@ -238,7 +285,7 @@ public final class ScreenDriver implements ClientModInitializer {
 
     private static void screenshot(Minecraft game, String name) throws Exception {
         onGameThread(game, () -> {
-            Screenshot.grab(game.gameDirectory, name, game.getMainRenderTarget(), message -> {});
+            Game.screenshot(game, name);
             return null;
         });
     }
