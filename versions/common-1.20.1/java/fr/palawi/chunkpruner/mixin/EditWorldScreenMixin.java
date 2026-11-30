@@ -15,8 +15,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * E2: the "Prune unvisited chunks" button, under the vanilla buttons of the Edit World screen.
- * 1.20.1 places its buttons in {@code init}, one row below the other.
+ * E2: the "Prune unvisited chunks" button of the Edit World screen. 1.20.1 places its buttons in
+ * {@code init}, every 24 pixels, with a free row between Optimize World and the Save and Cancel
+ * row: the button goes there, so the screen keeps its height.
  */
 @Mixin(EditWorldScreen.class)
 abstract class EditWorldScreenMixin extends Screen {
@@ -33,7 +34,7 @@ abstract class EditWorldScreenMixin extends Screen {
         this.addRenderableWidget(Button.builder(
                         Texts.of("chunkpruner.edit_world.button"),
                         b -> this.minecraft.setScreen(new PrunerScreen(this, levelAccess)))
-                .bounds(this.width / 2 - 100, this.height / 4 + 144 + 5 + 24, 200, 20)
+                .bounds(this.width / 2 - 100, this.height / 4 + 120 + 5, 200, 20)
                 .build());
     }
 }
