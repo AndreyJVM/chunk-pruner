@@ -88,6 +88,22 @@ foreach ($band in (Get-VersionMatrix).bands) {
                 try { $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
                 $reader = New-Object System.IO.StreamReader($zip.GetEntry('META-INF/MANIFEST.MF').Open())
                 try { $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                # A band that runs with other names than the ones it is written in (Forge 1.20.1, SRG)
+                # needs a refmap entry for each mixin that targets a method by name (CommandsMixin
+                # targets a constructor), or the mixin finds no target in the game.
+                $reader = New-Object System.IO.StreamReader($zip.GetEntry('chunkpruner.mixins.json').Open())
+                try { $mixinConfig = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                if ($mixinConfig.refmap) {
+                    $refmapEntry = $zip.GetEntry($mixinConfig.refmap)
+                    if (-not $refmapEntry) { throw "$($jar.Name) is missing $($mixinConfig.refmap)." }
+                    $reader = New-Object System.IO.StreamReader($refmapEntry.Open())
+                    try { $refmap = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                    $mapped = @($refmap.mappings.PSObject.Properties | ForEach-Object { $_.Name })
+                    foreach ($mixin in 'MinecraftServerMixin', 'EditWorldScreenMixin') {
+                        $class = "$packagePath/mixin/$mixin"
+                        if ($mapped -notcontains $class) { throw "$($jar.Name): $($mixinConfig.refmap) has no entry for $class." }
+                    }
+                }
             } finally {
                 $zip.Dispose()
             }
