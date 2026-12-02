@@ -243,7 +243,10 @@ class ScreenFlowTest {
         return files;
     }
 
-    /** The settings {@code SingleplayerRun} of the bands builds: E2, and no session lock taken. */
+    /**
+     * A copy of the settings {@code SingleplayerRun} of the bands builds, which needs the game: E2,
+     * and no session lock taken.
+     */
     private static RunSettings fromTheScreen(Path world, RunMode mode) {
         return new RunSettings(
                 world,
