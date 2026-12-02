@@ -21,12 +21,20 @@ function Add-Result {
 }
 
 if (-not $SkipCore) {
+    $core = (Get-VersionMatrix).core
     try {
-        $core = (Get-VersionMatrix).core
         Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('clean', 'build')
         Add-Result -Band 'core' -Loader '-' -Status 'PASS' -Detail 'unit tests and formatting'
     } catch {
         Add-Result -Band 'core' -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
+    }
+    try {
+        # The bands' own Spotless only sees the band folder: the code under versions/shared and
+        # versions/common-* is checked by the versions project, with the core's wrapper as in CI.
+        Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('-p', (Join-Path $ProjectRoot 'versions'), 'spotlessCheck')
+        Add-Result -Band 'versions' -Loader '-' -Status 'PASS' -Detail 'formatting'
+    } catch {
+        Add-Result -Band 'versions' -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
     }
 }
 
