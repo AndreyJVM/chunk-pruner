@@ -103,7 +103,7 @@ A command never prunes a running world directly.
 ## 8. Singleplayer screen (E2, optional client part)
 
 - A button on the vanilla Edit World screen opens the Chunk Pruner screen.
-- The screen shows the config summary, then a Dry run button, then the report summary. The Prune button is enabled only after a dry run in the same session. Pruning starts with the vanilla backup prompt, then shows a progress bar and the result.
+- The screen shows the config summary, then a Dry run button, then the report summary. The Prune button is enabled only after a dry run that finished on this screen, and every prune needs its own: a prune, a dry run that fails or leaving the screen turns the button off again. Pruning starts with the vanilla backup prompt, and a world backup the player asks for that fails stops the prune; then the screen shows a progress bar and the result, with the number of warnings and the report file when the run has warnings. On a world that holds an interrupted prune the screen says so, and the next run finishes that prune first (section 4).
 - The screen's own texts use translation keys. A message that comes from the engine (an error, the recorded summary of a resumed run) is shown as the logs and reports give it, in English. E1 and E3 work without the client part.
 
 ## 9. Configuration (`config/chunkpruner.json`)
