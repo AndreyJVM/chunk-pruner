@@ -43,12 +43,16 @@ public final class SingleplayerRun {
                         ChunkPrunerMod.version(),
                         listener,
                         RunSettings.defaultScanThreads()),
-                SingleplayerRun::log);
+                run -> log(run, world));
     }
 
-    private static void log(BackgroundRun run) {
+    private static void log(BackgroundRun run, Path world) {
         if (run.state() == BackgroundRun.State.FAILED) {
-            LOGGER.error("Chunk Pruner: the run from the singleplayer screen did not finish", run.failure());
+            LOGGER.error(
+                    "Chunk Pruner: the {} of {} from the singleplayer screen did not finish",
+                    run.mode() == RunMode.DRY_RUN ? "dry run" : "prune",
+                    world,
+                    run.failure());
             return;
         }
         LOGGER.info(
@@ -57,7 +61,8 @@ public final class SingleplayerRun {
                 run.result().textReport());
         if (run.cleanupProblem() != null) {
             LOGGER.error(
-                    "Chunk Pruner: the run from the singleplayer screen is done, but its last step failed",
+                    "Chunk Pruner: the run of {} from the singleplayer screen is done, but its last step failed",
+                    world,
                     run.failure());
         }
     }
