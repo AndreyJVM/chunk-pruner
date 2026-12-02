@@ -65,7 +65,11 @@ foreach ($band in (Get-VersionMatrix).bands) {
         try {
             $jar = Get-ReleaseJar $band.loaders.$loaderName
             $metadataPath = Get-MetadataPath $loaderName
-            $required = @($metadataPath, "$packagePath/core/ModInfo.class", (Get-EntrypointClass $loaderName))
+            # The singleplayer screen (E2) and its texts; Forge builds the mod's resource pack only from a pack.mcmeta.
+            $required = @($metadataPath, "$packagePath/core/ModInfo.class", (Get-EntrypointClass $loaderName),
+                "$packagePath/mixin/EditWorldScreenMixin.class", "$packagePath/client/PrunerScreen.class",
+                'assets/chunkpruner/lang/en_us.json')
+            if ($loaderName -eq 'forge') { $required += 'pack.mcmeta' }
             $zip = [System.IO.Compression.ZipFile]::OpenRead($jar.FullName)
             try {
                 $entries = @($zip.Entries | ForEach-Object { $_.FullName })
@@ -73,10 +77,10 @@ foreach ($band in (Get-VersionMatrix).bands) {
                     if ($entries -notcontains $entry) { throw "$($jar.Name) is missing $entry." }
                 }
                 # Test code never ships: any class of core/src/test (the fixture tools, one of which
-                # rewrites worlds), the join client and anything from testmod/.
+                # rewrites worlds), the join client, the screen driver and anything from testmod/.
                 $testFiles = @($entries | Where-Object {
                         $entry = $_
-                        $entry -like "$packagePath/core/fixture/*" -or $entry -like '*JoinBot*' -or $entry -like 'testmod/*' -or
+                        $entry -like "$packagePath/core/fixture/*" -or $entry -like '*JoinBot*' -or $entry -like 'testmod/*' -or $entry -like "$packagePath/driver/*" -or
                         @($testClassPrefixes | Where-Object { $entry -eq "$_.class" -or $entry.StartsWith("$_`$") }).Count -gt 0
                     })
                 if ($testFiles.Count -gt 0) { throw "$($jar.Name) contains test files: $($testFiles -join ', ')." }
@@ -84,6 +88,22 @@ foreach ($band in (Get-VersionMatrix).bands) {
                 try { $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
                 $reader = New-Object System.IO.StreamReader($zip.GetEntry('META-INF/MANIFEST.MF').Open())
                 try { $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                # A band that runs with other names than the ones it is written in (Forge 1.20.1, SRG)
+                # needs a refmap entry for each mixin that targets a method by name, or the mixin finds
+                # no target in the game. CommandsMixin targets a constructor and has no entry.
+                $reader = New-Object System.IO.StreamReader($zip.GetEntry('chunkpruner.mixins.json').Open())
+                try { $mixinConfig = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                if ($mixinConfig.refmap) {
+                    $refmapEntry = $zip.GetEntry($mixinConfig.refmap)
+                    if (-not $refmapEntry) { throw "$($jar.Name) is missing $($mixinConfig.refmap)." }
+                    $reader = New-Object System.IO.StreamReader($refmapEntry.Open())
+                    try { $refmap = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                    $mapped = @($refmap.mappings.PSObject.Properties | ForEach-Object { $_.Name })
+                    foreach ($mixin in 'MinecraftServerMixin', 'EditWorldScreenMixin') {
+                        $class = "$packagePath/mixin/$mixin"
+                        if ($mapped -notcontains $class) { throw "$($jar.Name): $($mixinConfig.refmap) has no entry for $class." }
+                    }
+                }
             } finally {
                 $zip.Dispose()
             }

@@ -1,0 +1,50 @@
+plugins {
+    id 'java'
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.4' apply false
+    id 'net.fabricmc.fabric-loom' version '1.19.4' apply false
+}
+
+// The same Minecraft and loader as the Fabric band whose screen this mod drives:
+// -Pminecraft=1.20.1, 1.21.1 (the default) or 26.3.
+def mcVersion = findProperty('minecraft') ?: '1.21.1'
+def band = new Properties()
+file("../../versions/${mcVersion}-fabric/gradle.properties").withInputStream { band.load(it) }
+// 26.3 ships without obfuscation, so Loom has nothing to remap there.
+def obfuscated = mcVersion != '26.3'
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${band.minecraft_version}"
+    if (obfuscated) {
+        mappings loom.officialMojangMappings()
+        modImplementation "net.fabricmc:fabric-loader:${band.fabric_loader_version}"
+    } else {
+        implementation "net.fabricmc:fabric-loader:${band.fabric_loader_version}"
+    }
+}
+
+sourceSets.main.java.srcDir "src/mc${mcVersion}/java"
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(band.java_release as int)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = band.java_release as int
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    inputs.property 'minecraft', mcVersion
+    filesMatching('fabric.mod.json') {
+        expand minecraft: mcVersion
+    }
+}
+
+base {
+    archivesName = 'chunk-pruner-screen-driver'
+}

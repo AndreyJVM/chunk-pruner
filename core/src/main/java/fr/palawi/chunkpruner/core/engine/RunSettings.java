@@ -8,7 +8,8 @@ import java.util.Objects;
 
 /**
  * Everything a run needs. {@code takeSessionLock} is true when the engine itself must make sure
- * the world is not open (E2, E3); on a server (E1) the server already holds the lock.
+ * the world is not open (E3); in E1 the server already holds the lock, and in E2 the Edit World
+ * screen does.
  * {@code loader} and {@code modVersion} only go into the report and may be null; {@code listener}
  * hears the steps of a prune run. {@code scanThreads} is the number of threads that read region
  * files during the scan; writes always happen on the calling thread, one file after the other.

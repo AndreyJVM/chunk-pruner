@@ -242,6 +242,9 @@ function Invoke-Server {
     if (-not $loadedLine) { throw "$BandId/$Loader started, but the log has no '$expectedLine' line." }
     if (-not $stopSent) { throw "$BandId/$Loader could not be stopped over RCON." }
     if ($log -notmatch 'Stopping (the )?server') { throw "$BandId/$Loader did not log a clean shutdown." }
+    # Forge reads the mod's pack.mcmeta for the mod's resources and warns when it is missing or not valid.
+    $packProblem = @($log -split "`r?`n" | Where-Object { $_ -match '/(WARN|ERROR)\].*mod:chunkpruner' }) | Select-Object -First 1
+    if ($packProblem) { throw "$BandId/$Loader warned about the mod's resources: $($packProblem.Trim())" }
     if ($scenarioError) { throw "$BandId/$Loader, $Boot`: $($scenarioError.Exception.Message)" }
     Write-Host "  log: $($loadedLine.Trim())"
     return $log

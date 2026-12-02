@@ -4,6 +4,7 @@
   "package": "fr.palawi.chunkpruner.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": ["CommandsMixin", "MinecraftServerMixin"],
+  "client": ["EditWorldScreenMixin"],
   "injectors": {
     "defaultRequire": 1
   }

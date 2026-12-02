@@ -18,6 +18,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,7 +97,7 @@ class BackupJournalFixtureTest {
     @Test
     void withBackupOffTheRunStillUsesTheJournalAndWritesNoBackup() throws Exception {
         Path world = world("world");
-        List<String> events = new java.util.ArrayList<>();
+        List<String> events = new ArrayList<>();
         Engine.run(settings(world, Config.fromJson("{\"backup\": false}"), RunMode.PRUNE)
                 .withListener((event, path) -> events.add(event)));
         assertFalse(Files.exists(world.resolve("chunkpruner/backups")));
@@ -109,7 +110,7 @@ class BackupJournalFixtureTest {
     @Test
     void theBackupAndTheJournalComeBeforeTheFirstRewrite() throws Exception {
         Path world = world("world");
-        List<String> events = new java.util.ArrayList<>();
+        List<String> events = new ArrayList<>();
         Engine.run(settings(world, Config.defaults(), RunMode.PRUNE).withListener((event, path) -> events.add(event)));
         int backup = events.indexOf(RunListener.BACKUP_WRITTEN);
         int journal = events.indexOf(RunListener.JOURNAL_WRITTEN);
@@ -147,6 +148,61 @@ class BackupJournalFixtureTest {
                     List.of("20261116-100200-prune", "20261116-100300-prune"),
                     folders.map(p -> p.getFileName().toString()).sorted().toList());
         }
+    }
+
+    /** Counts what a run tells its listener: the regions it announces and the regions it finishes. */
+    private static final class RegionCounter implements RunListener {
+        final List<Integer> announced = new ArrayList<>();
+        int done;
+        boolean stopAfterFirst;
+
+        @Override
+        public void event(String event, Path path) {
+            if (event.equals(RunListener.REGION_DONE)) {
+                assertEquals(1, announced.size(), "the count comes before the first region");
+                done++;
+                if (stopAfterFirst) {
+                    throw new IllegalStateException("interrupted for the test");
+                }
+            }
+        }
+
+        @Override
+        public void regionsToRewrite(int count) {
+            announced.add(count);
+        }
+    }
+
+    /** The screen's progress bar: the count a prune announces is the number of regions it finishes. */
+    @Test
+    void aPruneAnnouncesTheRegionsItRewrites() throws Exception {
+        Path world = world("world");
+        RegionCounter counter = new RegionCounter();
+        Engine.run(settings(world, Config.defaults(), RunMode.PRUNE).withListener(counter));
+        assertEquals(1, counter.announced.size());
+        assertTrue(counter.done > 1, "the prune rewrites several regions");
+        assertEquals(counter.done, counter.announced.get(0));
+    }
+
+    /** A resumed run announces only the regions still pending. */
+    @Test
+    void aResumeAnnouncesThePendingRegions() throws Exception {
+        Path world = world("world");
+        RegionCounter first = new RegionCounter();
+        first.stopAfterFirst = true;
+        assertThrows(
+                IllegalStateException.class,
+                () -> Engine.run(
+                        settings(world, Config.defaults(), RunMode.PRUNE).withListener(first)));
+        RegionCounter resumed = new RegionCounter();
+        Engine.RunResult result =
+                Engine.run(settings(world, Config.defaults(), RunMode.DRY_RUN).withListener(resumed));
+        assertEquals(List.of(first.announced.get(0) - 1), resumed.announced);
+        assertEquals(first.announced.get(0) - 1, resumed.done);
+        // The singleplayer screen shows such a run as resumed, with its recorded summary.
+        assertTrue(result.resumed(), "even a dry run finishes the interrupted prune first");
+        assertEquals(null, result.report());
+        assertTrue(result.summary().startsWith("Removed "), result.summary());
     }
 
     /** A file that changed after the run planned it stops the resume; the journal stays. */
