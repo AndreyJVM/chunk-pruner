@@ -10,7 +10,8 @@ param(
 )
 
 # The singleplayer screen (E2) in the real Fabric client of one Minecraft version (docs/TESTING.md,
-# Singleplayer screen with the real client). The client loads the band JAR and the test mod testmod/screen-driver, built
+# Singleplayer screen with the real client).
+# The client loads the band JAR and the test mod testmod/screen-driver, built
 # for that version, which opens the Edit World screen of a copy of the committed world of that
 # version, presses the Chunk Pruner button, runs a dry run, then prunes after the vanilla world
 # backup, and closes the game. The driver checks that Prune waits for a dry run, again after the
