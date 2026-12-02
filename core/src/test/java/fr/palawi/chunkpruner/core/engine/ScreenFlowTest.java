@@ -5,13 +5,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import fr.palawi.chunkpruner.core.anvil.Compression;
 import fr.palawi.chunkpruner.core.config.Config;
 import fr.palawi.chunkpruner.core.engine.BackgroundRun.State;
 import fr.palawi.chunkpruner.core.engine.ScreenFlow.Status;
 import fr.palawi.chunkpruner.core.fixture.FixtureWorlds;
+import fr.palawi.chunkpruner.core.fixture.ReferenceWorld;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,7 +46,7 @@ class ScreenFlowTest {
         CompletableFuture<Void> ended = new CompletableFuture<>();
         BackgroundRun run = BackgroundRun.start(mode, "test-screen-flow", settings, r -> ended.complete(null));
         ended.get(2, TimeUnit.MINUTES);
-        flow.ended(run.state(), run.mode(), run.result() != null && run.result().resumed());
+        flow.ended(run);
         return run;
     }
 
@@ -159,5 +171,149 @@ class ScreenFlowTest {
         assertTrue(flow.showsProgress(State.RUNNING, RunMode.PRUNE, 4));
         assertFalse(flow.showsProgress(State.RUNNING, RunMode.PRUNE, 0), "nothing to rewrite");
         assertFalse(flow.showsProgress(State.DONE, RunMode.PRUNE, 4));
+    }
+
+    /**
+     * An interrupted prune whose journal cannot be read is not finished by the next run: the error
+     * says how to leave that state, so the screen does not add that a dry run finishes it.
+     */
+    @Test
+    void anInterruptedPruneThatCannotBeFinishedIsNotPromisedADryRun() throws Exception {
+        Path world = world();
+        ScreenFlow flow = new ScreenFlow();
+        BackgroundRun stopped = run(
+                flow,
+                world,
+                RunMode.PRUNE,
+                listener -> settings(world, Config.defaults(), RunMode.PRUNE).withListener((event, path) -> {
+                    if (event.equals(RunListener.REGION_DONE)) {
+                        throw new IllegalStateException("interrupted for the test");
+                    }
+                }));
+        assertEquals(State.FAILED, stopped.state());
+        assertEquals(Status.FAILED_UNFINISHED, flow.status(State.FAILED, RunMode.PRUNE, -1, true));
+
+        Files.writeString(world.resolve("chunkpruner/journal.json"), "not a journal");
+        BackgroundRun refused = run(flow, world, RunMode.DRY_RUN);
+        assertEquals(State.FAILED, refused.state());
+        assertTrue(refused.failure() instanceof UnfinishedRunException, String.valueOf(refused.failure()));
+        assertTrue(StartupRun.hasUnfinishedRun(world));
+        assertEquals(Status.FAILED, flow.status(State.FAILED, RunMode.DRY_RUN, -1, true));
+        assertTrue(refused.problem().contains("restore.txt"), refused.problem());
+    }
+
+    /**
+     * The screen runs the engine while the Edit World screen holds the session lock in the same
+     * process, so it tells the engine not to take it: the dry run and the prune go through, and the
+     * prune leaves the files of a command line prune of another copy.
+     */
+    @Test
+    void aRunFromTheScreenGoesThroughWhileTheGameHoldsTheSessionLock() throws Exception {
+        Path world = world();
+        Path reference = FixtureWorlds.copy(FixtureWorlds.committed("1.21.1"), temp.resolve("reference"));
+        ScreenFlow flow = new ScreenFlow();
+        BackgroundRun prune;
+        try (FileChannel channel = FileChannel.open(world.resolve("session.lock"), StandardOpenOption.WRITE);
+                FileLock lock = channel.lock()) {
+            assertTrue(lock.isValid());
+            BackgroundRun dryRun = run(
+                    flow,
+                    world,
+                    RunMode.DRY_RUN,
+                    listener -> fromTheScreen(world, RunMode.DRY_RUN).withListener(listener));
+            assertEquals(State.DONE, dryRun.state(), String.valueOf(dryRun.failure()));
+            assertTrue(flow.pruneEnabled(false));
+            prune = run(
+                    flow,
+                    world,
+                    RunMode.PRUNE,
+                    listener -> fromTheScreen(world, RunMode.PRUNE).withListener(listener));
+            assertEquals(State.DONE, prune.state(), String.valueOf(prune.failure()));
+        }
+        Engine.run(settings(reference, Config.defaults(), RunMode.PRUNE));
+        assertEquals(worldFiles(reference), worldFiles(world));
+        Map<String, Object> report = EngineFixtures.readJson(prune.result().jsonReport());
+        assertEquals(RunContext.E2.description(), report.get("context"));
+    }
+
+    /** The files of the world itself, without the reports and backups of the runs. */
+    private static Map<String, String> worldFiles(Path world) throws Exception {
+        Map<String, String> files = new TreeMap<>(ReferenceWorld.checksums(world));
+        files.keySet().removeIf(file -> file.startsWith("chunkpruner/"));
+        return files;
+    }
+
+    /** The settings {@code SingleplayerRun} of the bands builds: E2, and no session lock taken. */
+    private static RunSettings fromTheScreen(Path world, RunMode mode) {
+        return new RunSettings(
+                world,
+                Config.defaults(),
+                mode,
+                RunContext.E2,
+                false,
+                FreeSpace.SYSTEM,
+                Clock.systemUTC(),
+                Compression.detect(ScreenFlowTest.class.getClassLoader()),
+                null,
+                null,
+                RunListener.NONE,
+                RunSettings.defaultScanThreads());
+    }
+
+    /**
+     * Whatever the order of runs and backup answers, Prune is on only when the last thing a run did
+     * is end as a dry run that finished and planned on its own, and the failed backup line shows
+     * from the failed backup to the next answer or the next run.
+     */
+    @Test
+    void pruneIsOnOnlyRightAfterADryRunThatPlanned() {
+        List<Consumer<Model>> steps = new ArrayList<>();
+        steps.add(model -> {
+            model.flow.started(false);
+            model.pruneOn = false;
+            model.backupFailed = false;
+        });
+        for (State state : new State[] {State.DONE, State.FAILED}) {
+            for (RunMode mode : RunMode.values()) {
+                for (boolean resumed : new boolean[] {false, true}) {
+                    steps.add(model -> {
+                        model.flow.ended(state, mode, resumed, false);
+                        model.pruneOn = state == State.DONE && mode == RunMode.DRY_RUN && !resumed;
+                    });
+                }
+            }
+        }
+        for (boolean requested : new boolean[] {false, true}) {
+            for (boolean made : new boolean[] {false, true}) {
+                steps.add(model -> {
+                    model.backupFailed = requested && !made;
+                    assertEquals(!model.backupFailed, model.flow.backupAnswered(requested, made));
+                });
+            }
+        }
+        int length = 4;
+        int sequences = (int) Math.pow(steps.size(), length);
+        for (int n = 0; n < sequences; n++) {
+            Model model = new Model();
+            int rest = n;
+            for (int i = 0; i < length; i++) {
+                steps.get(rest % steps.size()).accept(model);
+                rest /= steps.size();
+                String where = "sequence " + n + ", step " + i;
+                assertEquals(model.pruneOn, model.flow.pruneEnabled(false), where);
+                assertFalse(model.flow.pruneEnabled(true), where);
+                assertEquals(
+                        model.backupFailed,
+                        model.flow.status(State.DONE, RunMode.DRY_RUN, -1, false) == Status.BACKUP_FAILED,
+                        where);
+            }
+        }
+    }
+
+    /** What the test expects of a {@link ScreenFlow} after the steps played so far. */
+    private static final class Model {
+        final ScreenFlow flow = new ScreenFlow();
+        boolean pruneOn;
+        boolean backupFailed;
     }
 }

@@ -5,7 +5,8 @@ package fr.palawi.chunkpruner.core.engine;
  * the three bands share it. Prune is offered only after a dry run that finished here since the last
  * run, and a world backup the player asked for that fails stops the prune. A run that starts while
  * the world holds an interrupted prune finishes that prune first, whatever was asked (SPEC section
- * 4), so the screen says so instead of "dry run".
+ * 4), so the screen says so instead of "dry run"; when that prune cannot be finished, the error
+ * says how to leave that state and the screen adds nothing to it.
  */
 public final class ScreenFlow {
     /** The line under the settings; each has its text in the bands. */
@@ -26,17 +27,28 @@ public final class ScreenFlow {
     private boolean dryRunDone;
     private boolean backupFailed;
     private boolean resuming;
+    private boolean resumeRefused;
 
     /** A run starts; {@code unfinished} says whether the world holds an interrupted prune. */
     public void started(boolean unfinished) {
         backupFailed = false;
         dryRunDone = false;
         resuming = unfinished;
+        resumeRefused = false;
     }
 
-    /** The run ended in {@code state}; only a dry run that planned on its own lets Prune on. */
-    public void ended(BackgroundRun.State state, RunMode mode, boolean resumed) {
+    /** The run ended; only a dry run that planned on its own lets Prune on. */
+    public void ended(BackgroundRun run) {
+        ended(
+                run.state(),
+                run.mode(),
+                run.result() != null && run.result().resumed(),
+                run.failure() instanceof UnfinishedRunException);
+    }
+
+    void ended(BackgroundRun.State state, RunMode mode, boolean resumed, boolean resumeRefused) {
         dryRunDone = state == BackgroundRun.State.DONE && mode == RunMode.DRY_RUN && !resumed;
+        this.resumeRefused = state == BackgroundRun.State.FAILED && resumeRefused;
     }
 
     /**
@@ -69,7 +81,7 @@ public final class ScreenFlow {
             return unfinished ? Status.READY_UNFINISHED : Status.READY;
         }
         return switch (state) {
-            case FAILED -> unfinished ? Status.FAILED_UNFINISHED : Status.FAILED;
+            case FAILED -> unfinished && !resumeRefused ? Status.FAILED_UNFINISHED : Status.FAILED;
             case DONE -> Status.FINISHED;
             case RUNNING -> {
                 if (resuming) {

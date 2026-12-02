@@ -213,8 +213,7 @@ public final class PrunerScreen extends Screen {
         if (state != shown) {
             shown = state;
             if (state != BackgroundRun.State.RUNNING) {
-                flow.ended(
-                        state, run.mode(), run.result() != null && run.result().resumed());
+                flow.ended(run);
             }
             this.rebuildWidgets();
         } else if (state == BackgroundRun.State.RUNNING && ++ticks % 20 == 0) {
