@@ -17,6 +17,7 @@
   "chunkpruner.screen.prune_done": "Removed %1$s unvisited chunks (%2$s MB), kept %3$s. Backup in %4$s.",
   "chunkpruner.screen.prune_done_no_backup": "Removed %1$s unvisited chunks (%2$s MB), kept %3$s. No backup was made.",
   "chunkpruner.screen.resumed_done": "An interrupted prune was finished first: %s",
+  "chunkpruner.screen.warnings": "Warnings: %1$s, see the report %2$s.",
   "chunkpruner.screen.cleanup_failed": "Its last step failed: %s",
   "chunkpruner.screen.backup_failed": "The world backup failed, so nothing was pruned.",
   "chunkpruner.screen.failed": "The run did not finish: %s",

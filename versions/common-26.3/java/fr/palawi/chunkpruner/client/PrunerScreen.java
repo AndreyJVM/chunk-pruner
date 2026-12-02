@@ -149,12 +149,23 @@ public final class PrunerScreen extends Screen {
         String size = String.format(
                 Locale.ROOT, "%.1f", Math.max(0, report.bytesBefore() - report.bytesAfter()) / 1_000_000.0);
         String kept = String.format(Locale.ROOT, "%,d", report.kept());
+        Component done;
         if (run.mode() == RunMode.DRY_RUN) {
-            return Texts.of("chunkpruner.screen.dry_run_done", removed, size, kept);
+            done = Texts.of("chunkpruner.screen.dry_run_done", removed, size, kept);
+        } else if (report.backup() == null) {
+            done = Texts.of("chunkpruner.screen.prune_done_no_backup", removed, size, kept);
+        } else {
+            done = Texts.of("chunkpruner.screen.prune_done", removed, size, kept, report.backup());
         }
-        return report.backup() == null
-                ? Texts.of("chunkpruner.screen.prune_done_no_backup", removed, size, kept)
-                : Texts.of("chunkpruner.screen.prune_done", removed, size, kept, report.backup());
+        // A skipped dimension or an unreadable region changes what the numbers mean.
+        return report.warnings().isEmpty()
+                ? done
+                : done.copy()
+                        .append(" ")
+                        .append(Texts.of(
+                                "chunkpruner.screen.warnings",
+                                report.warnings().size(),
+                                String.valueOf(result.textReport())));
     }
 
     private Path world() {
