@@ -68,7 +68,7 @@ The scripts run on PowerShell 7 (`pwsh`, Windows, Linux or macOS) and on Windows
 
 Fixture worlds and the tests built on them are described in [docs/TESTING.md](docs/TESTING.md). To run the core tests on normal-terrain worlds made with `make-fixture-world.ps1 -LevelType normal -OutputRoot build/generated-worlds`, pass `-PgeneratedWorlds=../build/generated-worlds` to `./gradlew test` in `core/`.
 
-Band ids and loaders are listed in `versions/version-matrix.json`. Server installs are cached in `build/prod-smoke`, and `prod-smoke-all.ps1` skips a JAR that already passed. To fix formatting, run `./gradlew spotlessApply` in `core/` or in a band folder.
+Band ids and loaders are listed in `versions/version-matrix.json`. Server installs are cached in `build/prod-smoke`, and `prod-smoke-all.ps1` skips a JAR that already passed. To fix formatting, run `./gradlew spotlessApply` in `core/` or in a band folder, and `./gradlew -p ../versions spotlessApply` in `core/` for the code under `versions/shared` and `versions/common-*`.
 
 ## Releases
 
