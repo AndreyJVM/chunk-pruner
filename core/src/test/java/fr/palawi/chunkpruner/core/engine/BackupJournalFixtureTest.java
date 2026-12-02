@@ -18,6 +18,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,7 +97,7 @@ class BackupJournalFixtureTest {
     @Test
     void withBackupOffTheRunStillUsesTheJournalAndWritesNoBackup() throws Exception {
         Path world = world("world");
-        List<String> events = new java.util.ArrayList<>();
+        List<String> events = new ArrayList<>();
         Engine.run(settings(world, Config.fromJson("{\"backup\": false}"), RunMode.PRUNE)
                 .withListener((event, path) -> events.add(event)));
         assertFalse(Files.exists(world.resolve("chunkpruner/backups")));
@@ -109,7 +110,7 @@ class BackupJournalFixtureTest {
     @Test
     void theBackupAndTheJournalComeBeforeTheFirstRewrite() throws Exception {
         Path world = world("world");
-        List<String> events = new java.util.ArrayList<>();
+        List<String> events = new ArrayList<>();
         Engine.run(settings(world, Config.defaults(), RunMode.PRUNE).withListener((event, path) -> events.add(event)));
         int backup = events.indexOf(RunListener.BACKUP_WRITTEN);
         int journal = events.indexOf(RunListener.JOURNAL_WRITTEN);
@@ -151,7 +152,7 @@ class BackupJournalFixtureTest {
 
     /** Counts what a run tells its listener: the regions it announces and the regions it finishes. */
     private static final class RegionCounter implements RunListener {
-        final List<Integer> announced = new java.util.ArrayList<>();
+        final List<Integer> announced = new ArrayList<>();
         int done;
         boolean stopAfterFirst;
 

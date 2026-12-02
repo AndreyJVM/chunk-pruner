@@ -29,9 +29,10 @@ import org.slf4j.LoggerFactory;
  * Test tool for scripts/check-singleplayer-screen.ps1: in the real client (1.20.1, 1.21.1 or 26.3,
  * through {@link Game}), opens the Edit World screen of one world, presses the Chunk Pruner button,
  * runs a dry run, waits for the script's go-ahead, prunes after the vanilla world backup, then
- * closes the screens and the game. It presses buttons the way a click does ({@link AbstractButton#onPress}), on the game thread, and
- * tells the script where it is with files in a signal folder. Does nothing unless the system
- * properties {@code chunkpruner.driver.world} and {@code chunkpruner.driver.signals} are set.
+ * closes the screens and the game. It presses buttons the way a click does
+ * ({@link AbstractButton#onPress}), on the game thread, and tells the script where it is with
+ * files in a signal folder. Does nothing unless the system properties
+ * {@code chunkpruner.driver.world} and {@code chunkpruner.driver.signals} are set.
  */
 public final class ScreenDriver implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("chunkpruner-driver");
