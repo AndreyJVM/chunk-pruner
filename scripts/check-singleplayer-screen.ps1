@@ -10,7 +10,7 @@ param(
 )
 
 # The singleplayer screen (E2) in the real Fabric client of one Minecraft version (docs/TESTING.md,
-# Singleplayer screen). The client loads the band JAR and the test mod testmod/screen-driver, built
+# Singleplayer screen with the real client). The client loads the band JAR and the test mod testmod/screen-driver, built
 # for that version, which opens the Edit World screen of a copy of the committed world of that
 # version, presses the Chunk Pruner button, runs a dry run, then prunes after the vanilla world
 # backup, and closes the game. The driver checks that Prune waits for a dry run, again after the
@@ -19,9 +19,10 @@ param(
 #      region file;
 #   2. while the screen is open, the command line refuses the world (exit code 3): the Edit World
 #      screen holds its session lock;
-#   3. the prune makes the vanilla world backup first, then leaves the same region, entities and
-#      poi files as the command line prune of another copy, with its own backup and no journal
-#      left, and the client logs no Chunk Pruner error.
+#   3. the prune makes the vanilla world backup first (its zip holds the region, entities and poi
+#      files as they were before the prune), then leaves the same region, entities and poi files
+#      as the command line prune of another copy, with its own backup and no journal left, and
+#      the client logs the two runs and no Chunk Pruner error.
 # The client opens a window on the desktop and closes it when the driver is done. The work folder
 # is build/singleplayer-screen/<version>/. Works on Windows PowerShell 5.1 and on PowerShell 7;
 # checked so far on Linux with Hyprland.
@@ -95,7 +96,7 @@ $client = Start-RealClient -Launcher $launcherPath -Root $clientRoot -Version "f
 try {
     # The first run of the Fabric version installs it before the game starts.
     $opened = Wait-Signal -Client $client -Name 'screen-open' -Seconds 600
-    if ($opened -notmatch 'Settings from config/chunkpruner\.json') { throw "The screen opened without its settings: $opened" }
+    if ($opened -notmatch 'Settings from config[\\/]chunkpruner\.json') { throw "The screen opened without its settings: $opened" }
     Write-Host "  screen: $(($opened -split "`n" | Where-Object { $_ } | Select-Object -First 1))"
     $dry = Wait-Signal -Client $client -Name 'dry-run-done' -Seconds 300
     if ($dry -notmatch 'A prune would remove') { throw "The dry run on the screen ended with: $dry" }
@@ -123,6 +124,9 @@ try {
     $crashes = @(Get-ChildItem -LiteralPath (Join-Path $gameDir 'crash-reports') -File -ErrorAction SilentlyContinue)
     if ($crashes.Count -gt 0) { throw "The real client wrote a crash report: $($crashes[0].Name)" }
     $clientLog = Get-RealClientLog -Client $client
+    # Without the lines of the two runs, the log was not read and holds no proof of anything.
+    $runs = @($clientLog -split "`r?`n" | Where-Object { $_ -match 'Chunk Pruner: .* Report: ' })
+    if ($runs.Count -ne 2) { throw "The client log has $($runs.Count) Chunk Pruner run lines, not the dry run and the prune." }
     $modErrors = @($clientLog -split "`r?`n" | Where-Object { $_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner' })
     if ($modErrors.Count -gt 0) { throw "The real client logged Chunk Pruner errors:`n$($modErrors -join "`n")" }
     $client = $null
@@ -136,10 +140,18 @@ Compare-Hashes -Expected (Get-StorageHashes -World $reference) -Actual (Get-Stor
 if (Test-Path -LiteralPath (Join-Path $world 'chunkpruner/journal.json')) { throw 'The prune on the screen left its journal.' }
 $worldBackups = @(Get-ChildItem -LiteralPath (Join-Path $gameDir 'backups') -File -Filter '*.zip' -ErrorAction SilentlyContinue)
 if ($worldBackups.Count -ne 1) { throw "The vanilla world backup made $($worldBackups.Count) zip files in the client's backups folder." }
+# A backup made after the prune started would hold pruned files.
+$unzipped = Join-Path $work 'world-backup'
+Expand-Archive -LiteralPath $worldBackups[0].FullName -DestinationPath $unzipped
+Compare-Hashes -Expected $before -Actual (Get-StorageHashes -World (Join-Path $unzipped 'ScreenTest')) -What 'the vanilla world backup against the world before the prune'
 $restore = @(Get-ChildItem -LiteralPath (Join-Path $world 'chunkpruner/backups') -Recurse -File -Filter 'restore.txt' -ErrorAction SilentlyContinue)
 if ($restore.Count -ne 1) { throw "The prune on the screen left $($restore.Count) backups with a restore.txt." }
-$results += "prune: after the world backup ($($worldBackups[0].Name)), $summary; the region, entities and poi files are those of a command line prune, with a backup and no journal"
+$results += "prune: after the world backup ($($worldBackups[0].Name), files as before the prune), $summary; the region, entities and poi files are those of a command line prune, with a backup and no journal"
 
-Write-Host "Screenshots: $(Join-Path $gameDir 'screenshots')"
+$screenshots = Join-Path $gameDir 'screenshots'
+foreach ($shot in 'chunkpruner-edit-world.png', 'chunkpruner-dry-run.png', 'chunkpruner-prune.png') {
+    if (-not (Test-Path -LiteralPath (Join-Path $screenshots $shot) -PathType Leaf)) { throw "The screen driver took no screenshot $shot." }
+}
+Write-Host "Screenshots: $screenshots"
 Write-Host 'Singleplayer screen checks:' -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
