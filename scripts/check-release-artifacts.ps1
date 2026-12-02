@@ -89,8 +89,8 @@ foreach ($band in (Get-VersionMatrix).bands) {
                 $reader = New-Object System.IO.StreamReader($zip.GetEntry('META-INF/MANIFEST.MF').Open())
                 try { $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
                 # A band that runs with other names than the ones it is written in (Forge 1.20.1, SRG)
-                # needs a refmap entry for each mixin that targets a method by name (CommandsMixin
-                # targets a constructor), or the mixin finds no target in the game.
+                # needs a refmap entry for each mixin that targets a method by name, or the mixin finds
+                # no target in the game. CommandsMixin targets a constructor and has no entry.
                 $reader = New-Object System.IO.StreamReader($zip.GetEntry('chunkpruner.mixins.json').Open())
                 try { $mixinConfig = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
                 if ($mixinConfig.refmap) {
