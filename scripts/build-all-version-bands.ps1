@@ -21,8 +21,8 @@ function Add-Result {
 }
 
 if (-not $SkipCore) {
+    $core = (Get-VersionMatrix).core
     try {
-        $core = (Get-VersionMatrix).core
         Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('clean', 'build')
         Add-Result -Band 'core' -Loader '-' -Status 'PASS' -Detail 'unit tests and formatting'
     } catch {
