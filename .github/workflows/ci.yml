@@ -208,7 +208,7 @@ jobs:
         run: |
           publish=$(jq -c '{include: [.bands[] as $b
             | (if ($b.declaredRange | test("^\\[[^][(),]+\\]$")) then ($b.declaredRange | ltrimstr("[") | rtrimstr("]"))
-               else error("declaredRange \($b.declaredRange) of band \($b.id) is not a single patch: list its patches in ci.yml") end) as $game
+               else error("declaredRange \($b.declaredRange) of band \($b.id) is not a single patch: extend this jq to list its patches") end) as $game
             | $b.loaders | to_entries[]
             | {target: $b.compileTarget, game: $game, loader: .key, artifact: .value.artifact,
                loaderName: {forge: "Forge", neoforge: "NeoForge", fabric: "Fabric"}[.key]}]}' versions/version-matrix.json)
