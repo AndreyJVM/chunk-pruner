@@ -32,7 +32,7 @@ The full rules are in [docs/SPEC.md](docs/SPEC.md).
 
 - It never prunes a running world. On a server the run happens at the next startup, before the world loads.
 - It does not regenerate chunks itself, convert a world or pregenerate one.
-- It only reads Anvil region files (`.mca`). Worlds stored in another format are refused.
+- It only reads Anvil region files (`.mca`). A dimension stored in another format is skipped with a warning and left untouched.
 - It is not a Paper or Spigot plugin, and it does not work on Bedrock worlds.
 
 ## Installation

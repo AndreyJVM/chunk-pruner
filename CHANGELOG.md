@@ -21,7 +21,7 @@ First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fab
 
 ### Known limitations
 
-- Only Anvil region files are read. Worlds stored in another format are refused.
+- Only Anvil region files are read. A dimension stored in another format is skipped with a warning and left untouched.
 - On the command line, LZ4-compressed chunks need an LZ4 library; without it they are kept and the report warns.
 - No NeoForge build for 1.20.1.
 
