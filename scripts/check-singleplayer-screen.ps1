@@ -84,11 +84,6 @@ function Set-FolderWritable {
         & chmod $(if ($Writable) { '755' } else { '555' }) $Path
     }
     if ($LASTEXITCODE -ne 0) { throw "Could not change the rights on $Path." }
-}
-
-$work = Join-Path $ProjectRoot "build/singleplayer-screen/$Minecraft-$Loader"
-$gameDir = Join-Path $work 'client'
-$backupsDir = Join-Path $gameDir 'backups'
     if (-not $Writable) {
         # Root, for one, writes to a read-only folder: the world backup would then not fail.
         $probe = Join-Path $Path 'write-probe'
@@ -99,6 +94,11 @@ $backupsDir = Join-Path $gameDir 'backups'
             throw "$Path is still writable for this user, so the world backup cannot be made to fail (run the check as a normal user)."
         }
     }
+}
+
+$work = Join-Path $ProjectRoot "build/singleplayer-screen/$Minecraft-$Loader"
+$gameDir = Join-Path $work 'client'
+$backupsDir = Join-Path $gameDir 'backups'
 if (Test-Path -LiteralPath $backupsDir) { Set-FolderWritable -Path $backupsDir -Writable $true }
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 $mods = Join-Path $gameDir 'mods'
@@ -270,15 +270,14 @@ try {
     $clientLog = Get-RealClientLog -Client $client
     $client = $null
 } finally {
-    if (Test-Path -LiteralPath $backupsDir) { Set-FolderWritable -Path $backupsDir -Writable $true }
     if ($client) { Stop-RealClientProcess -Client $client }
+    if (Test-Path -LiteralPath $backupsDir) {
+        try { Set-FolderWritable -Path $backupsDir -Writable $true } catch { Write-Warning $_.Exception.Message }
+    }
 }
 
 $logLines = @($clientLog -split "`r?`n")
 # Without the lines of the six runs, the log was not read and holds no proof of anything.
-    if (Test-Path -LiteralPath $backupsDir) {
-        try { Set-FolderWritable -Path $backupsDir -Writable $true } catch { Write-Warning $_.Exception.Message }
-    }
 $runs = @($logLines | Where-Object { $_ -match 'Chunk Pruner: .* Report: ' })
 if ($runs.Count -ne 6) { throw "The client log has $($runs.Count) Chunk Pruner run lines, not 6 (two on ScreenTest and Progress, one on Interrupted and Startup)." }
 $modErrors = @($logLines | Where-Object { $_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner' })
