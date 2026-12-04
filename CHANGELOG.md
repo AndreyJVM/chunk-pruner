@@ -15,7 +15,7 @@ First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fab
 - Dry runs that only write a report, and a prune at the next server startup that needs a dry run from the last 7 days.
 - A backup of every file a prune changes, with a `restore.txt` that says how to undo the run, and backup retention.
 - A journal that lets the next run finish an interrupted prune, and a free disk space check before any change.
-- `/chunkpruner schedule`, `cancel`, `status` and `report` on servers, optional automatic runs at startup (dry run unless set to prune), the "Prune unvisited chunks" button on the singleplayer Edit World screen, and a command-line tool for closed worlds.
+- `/chunkpruner schedule`, `cancel`, `status` and `report` on servers, optional automatic runs at startup (dry run unless set to prune), the "Prune unvisited chunks" button on the singleplayer Edit World screen, and a command-line tool for closed worlds, which refuses a world whose `session.lock` is held.
 - Parallel reading of region files during the scan.
 - `config/chunkpruner.json` for the thresholds and radii, each keep rule, protected areas, dimensions, backups and automatic runs.
 
