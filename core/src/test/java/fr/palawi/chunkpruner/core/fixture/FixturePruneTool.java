@@ -26,6 +26,8 @@ import java.util.Set;
  *       a pruned chunk whose neighbours were all pruned too.
  *   <li>{@code prune-interrupted <world>}: the same, but the prune runs in a second process that
  *       is killed after its first region (S5); the next run finishes it from the journal.
+ *   <li>{@code interrupt <world>}: only the killed prune, which leaves the world with its journal
+ *       for {@code scripts/check-singleplayer-screen.ps1}.
  *   <li>{@code absent <world> <x> <z>} and {@code generated <world> <x> <z>}: exit 0 when the
  *       overworld chunk is absent, or present and fully generated, as the test reader sees it.
  * </ul>
@@ -35,13 +37,19 @@ public final class FixturePruneTool {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
-            System.err.println("usage: prune <world> | absent <world> <x> <z> | generated <world> <x> <z>");
+            System.err.println(
+                    "usage: prune <world> | prune-interrupted <world> | interrupt <world> | absent <world> <x> <z>"
+                            + " | generated <world> <x> <z>");
             System.exit(2);
         }
         Path world = Path.of(args[1]);
         switch (args[0]) {
             case "prune" -> System.exit(prune(world, false));
             case "prune-interrupted" -> System.exit(prune(world, true));
+            case "interrupt" -> {
+                killAfterFirstRegion(world);
+                System.exit(Files.exists(world.resolve("chunkpruner/journal.json")) ? 0 : 1);
+            }
             case "absent" -> System.exit(find(world, args) == null ? 0 : 1);
             case "generated" -> {
                 Chunk chunk = find(world, args);
