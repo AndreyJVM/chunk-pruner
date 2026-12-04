@@ -306,10 +306,12 @@ jobs:
         run: ./scripts/check-release-artifacts.ps1 -ArtifactsRoot release
 
   # Runs beside the builds on a tag; the GitHub release and the stores wait for it, so a wrong
-  # setting stops the release before anything is published.
+  # setting stops the release before anything is published. The store tokens are secrets of the
+  # "release" environment, which only accepts tags matching v*.
   release-check:
     name: Check the release settings
     if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -403,6 +405,7 @@ jobs:
   publish-curseforge:
     name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to CurseForge
     needs: [bands, release]
+    environment: release
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -439,6 +442,7 @@ jobs:
   publish-modrinth:
     name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to Modrinth
     needs: [bands, release]
+    environment: release
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -495,6 +499,7 @@ jobs:
     needs: [bands, publish-modrinth]
     # Also after a failed cell, so the versions already published get their environment.
     if: ${{ !cancelled() && needs.bands.result == 'success' && needs.publish-modrinth.result != 'skipped' }}
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - name: Set every version of this release to optional on the client
