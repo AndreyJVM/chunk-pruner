@@ -18,17 +18,18 @@ Releases follow the same flow as Pala's Item Clear: the version lives in the rep
 ## What the tag does
 
 - The usual CI jobs run on the tagged commit, production-JAR smoke test included.
-- The `release-check` job runs first and fails before anything is published when the tag does not match `mod_version`, when `.github/release-notes/v<version>.md` or the `CHANGELOG.md` section of the version is missing, or when a store variable or secret is not set or not accepted by its store.
+- The `release-check` job runs beside the builds, and the release and store jobs wait for it. It fails before anything is published when the tagged commit is not on `main`, when the tag does not match `mod_version`, when `.github/release-notes/v<version>.md` or the `CHANGELOG.md` section of the version is missing, when a store variable or secret is not set, when Modrinth refuses `MODRINTH_TOKEN` or does not show `MODRINTH_ID` to it, or when CurseForge refuses `CURSEFORGE_TOKEN`. It does not check `CURSEFORGE_ID` or the scopes of the Modrinth token.
 - The `release` job creates the GitHub release, marked as a pre-release, with every JAR (`release/**/*.jar`) and the release notes as its text.
-- The `publish-mods` job publishes one file per band and loader to Modrinth and CurseForge with `Kir-Antipov/mc-publish@v3`, release type beta. The version string is `<version>+<compile target>-<loader>`, for example `0.1.0+1.21.1-neoforge`. Each file is listed for the band's `declaredRange` in `versions/version-matrix.json`, the patches that passed the smoke test; a range of more than one patch fails the `bands` job until `ci.yml` lists its patches.
-- The `finalize-modrinth-metadata` job sets each new Modrinth version's environment (`server_only_client_optional`: required on the server, optional on the client) through the Modrinth v3 API, because mc-publish cannot set it, and fails when Modrinth does not have one version per band and loader.
-- If a job fails after a file was published, nothing is deleted or uploaded again by hand: a store refuses a file or a version number it already has. Rerun only the failed jobs when the log shows a cause outside the code.
+- The `publish-curseforge` and `publish-modrinth` jobs publish one file per band and loader, each to its store, with `Kir-Antipov/mc-publish@v3`, release type beta. `publish-modrinth` skips a file whose version is already on Modrinth. The version string is `<version>+<compile target>-<loader>`, for example `0.1.0+1.21.1-neoforge`. Each file is listed for the band's `declaredRange` in `versions/version-matrix.json`, the patches that passed the smoke test; a range of more than one patch fails the `bands` job until its jq in `ci.yml` lists the patches.
+- The `finalize-modrinth-metadata` job sets each new Modrinth version's environment (`server_only_client_optional`: required on the server, optional on the client) through the Modrinth v3 API, because mc-publish cannot set it, and fails when Modrinth does not have one version per band and loader. It also runs after a failed `publish-modrinth` cell, so the versions already published get their environment.
+- If a job fails, nothing is deleted or uploaded again by hand. Rerun only the failed jobs, and only when the log shows a cause outside the code (network, store outage) and the failed `publish-curseforge` cell did not upload its file: CurseForge refuses a file it already has. Otherwise, stop and look at the store before doing anything. A rerun of `publish-modrinth` skips the files Modrinth already has, then `finalize-modrinth-metadata` runs again.
 
 ## Store setup (once)
 
 - Create the Modrinth and CurseForge projects.
 - Store their ids in the repository variables `MODRINTH_ID` and `CURSEFORGE_ID`.
-- Set the secrets `MODRINTH_TOKEN` and `CURSEFORGE_TOKEN` with `gh secret set`. Never commit them. The Modrinth token needs the scopes Read projects, Create versions, Read versions and Write versions. The CurseForge upload token comes from `legacy.curseforge.com/account/api-tokens`.
+- Create the `release` environment, limited to tags matching `v*` (Settings > Environments, deployment branches and tags: selected, tag rule `v*`).
+- Set the secrets `MODRINTH_TOKEN` and `CURSEFORGE_TOKEN` in that environment with `gh secret set <name> --env release`. Never commit them. The Modrinth token needs the scopes Read user data, Read projects, Create versions, Read versions and Write versions. The CurseForge upload token comes from `legacy.curseforge.com/account/api-tokens`.
 - Modrinth categories must describe the mod accurately. A mod that changes world or player state is not an optimization mod.
 
 ## Notes
