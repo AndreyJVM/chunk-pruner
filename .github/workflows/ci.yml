@@ -399,8 +399,9 @@ jobs:
           fail_on_unmatched_files: true
 
   # One store file per band and loader, so each Modrinth and CurseForge entry has one loader.
-  publish-mods:
-    name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to Modrinth and CurseForge
+  # Each store has its own job, so a rerun after a failure only touches the store that failed.
+  publish-curseforge:
+    name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to CurseForge
     needs: [bands, release]
     runs-on: ubuntu-latest
     strategy:
@@ -424,10 +425,60 @@ jobs:
       - name: Publish
         uses: Kir-Antipov/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3
         with:
-          modrinth-id: ${{ vars.MODRINTH_ID }}
-          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           curseforge-id: ${{ vars.CURSEFORGE_ID }}
           curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: release/${{ matrix.artifact }}-*.jar
+          name: Chunk Pruner ${{ steps.meta.outputs.version }} for ${{ matrix.target }} (${{ matrix.loaderName }})
+          version: ${{ steps.meta.outputs.version }}+${{ matrix.target }}-${{ matrix.loader }}
+          version-type: beta
+          changelog-file: .github/release-notes/${{ github.ref_name }}.md
+          loaders: ${{ matrix.loader }}
+          game-versions: ${{ matrix.game }}
+          retry-attempts: 2
+
+  publish-modrinth:
+    name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to Modrinth
+    needs: [bands, release]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.bands.outputs.publish) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Download the release JAR
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release
+
+      # Modrinth accepts a second version with the same number, so a rerun skips a file it already has.
+      - name: Look for this version on Modrinth
+        id: meta
+        env:
+          MODRINTH_ID: ${{ vars.MODRINTH_ID }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          TARGET: ${{ matrix.target }}
+          LOADER: ${{ matrix.loader }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          number="$version+$TARGET-$LOADER"
+          versions=$(curl -fsS -A "${GITHUB_REPOSITORY} release workflow" -H "Authorization: $MODRINTH_TOKEN" \
+            "https://api.modrinth.com/v2/project/$MODRINTH_ID/version")
+          found=$(jq --arg n "$number" '[.[] | select(.version_number == $n)] | length' <<< "$versions")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "published=$([ "$found" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ "$found" -eq 0 ] || echo "::notice::$number is already on Modrinth, skipping it."
+
+      - name: Publish
+        if: steps.meta.outputs.published == 'false'
+        uses: Kir-Antipov/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           files: release/${{ matrix.artifact }}-*.jar
           name: Chunk Pruner ${{ steps.meta.outputs.version }} for ${{ matrix.target }} (${{ matrix.loaderName }})
           version: ${{ steps.meta.outputs.version }}+${{ matrix.target }}-${{ matrix.loader }}
@@ -441,7 +492,9 @@ jobs:
   # "unknown"; this sets them through the v3 API and checks that every file was published.
   finalize-modrinth-metadata:
     name: Set the Modrinth environment
-    needs: [bands, publish-mods]
+    needs: [bands, publish-modrinth]
+    # Also after a failed cell, so the versions already published get their environment.
+    if: ${{ !cancelled() && needs.bands.result == 'success' && needs.publish-modrinth.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - name: Set every version of this release to optional on the client
