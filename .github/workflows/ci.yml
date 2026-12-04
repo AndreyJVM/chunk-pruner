@@ -20,6 +20,7 @@ jobs:
     name: Commit messages and title
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -38,6 +39,7 @@ jobs:
   powershell:
     name: PowerShell 5.1 syntax (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +63,7 @@ jobs:
   core:
     name: Core tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -185,6 +188,7 @@ jobs:
   bands:
     name: List bands
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       publish: ${{ steps.publish.outputs.publish }}
@@ -280,6 +284,7 @@ jobs:
     name: Verify release artifacts
     needs: build-band
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
