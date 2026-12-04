@@ -12,7 +12,7 @@ Chunk Pruner is a mod for Forge, NeoForge and Fabric that trims a world by delet
 
 Every chunk records how long players have spent near it, its `InhabitedTime`. Chunks that were only seen from a distance, while flying with a high view distance or during pregeneration, stay at zero and usually make up most of a world's size, and of its backups. The game generates them again from the same seed when someone goes there. Areas pruned after new worldgen mods were added get the new generation.
 
-The usual way is to open the world in MCA Selector, filter on `InhabitedTime` and delete the selection by hand. Chunk Pruner does the same job inside the server, with fixed rules, a report before anything changes, and a backup of every file it rewrites.
+The usual way is to open the world in MCA Selector, filter on `InhabitedTime` and delete the selection by hand. Chunk Pruner does the same job inside the server with fixed rules. It writes a report before anything changes and backs up every file it rewrites.
 
 ## What it keeps
 
