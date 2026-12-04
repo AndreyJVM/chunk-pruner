@@ -438,7 +438,7 @@ jobs:
           changelog-file: .github/release-notes/${{ github.ref_name }}.md
           loaders: ${{ matrix.loader }}
           game-versions: ${{ matrix.game }}
-          retry-attempts: 2
+          retry-attempts: 1
 
   publish-modrinth:
     name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to Modrinth
@@ -491,7 +491,7 @@ jobs:
           changelog-file: .github/release-notes/${{ github.ref_name }}.md
           loaders: ${{ matrix.loader }}
           game-versions: ${{ matrix.game }}
-          retry-attempts: 2
+          retry-attempts: 1
 
   # mc-publish cannot set Modrinth's per-version environment, so new versions come out as
   # "unknown"; this sets them through the v3 API and checks that every file was published.
