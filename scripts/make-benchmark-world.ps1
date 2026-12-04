@@ -46,7 +46,9 @@ Remove-Item -LiteralPath (Join-Path $serverDir 'logs/latest.log') -ErrorAction S
 
 function Test-RegionFull([int]$Rx, [int]$Rz) {
     # The region file on disk holds its 1024 chunks.
-    $file = Join-Path $serverDir "world/region/r.$Rx.$Rz.mca"
+    # 26.3 keeps the overworld under dimensions/, like the other dimensions.
+    $folder = if (Test-Path -LiteralPath (Join-Path $serverDir 'world/dimensions')) { 'world/dimensions/minecraft/overworld/region' } else { 'world/region' }
+    $file = Join-Path $serverDir "$folder/r.$Rx.$Rz.mca"
     if (-not (Test-Path -LiteralPath $file)) { return $false }
     $stream = [System.IO.File]::OpenRead($file)
     try {
