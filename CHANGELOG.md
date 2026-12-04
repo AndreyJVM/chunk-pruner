@@ -22,7 +22,7 @@ First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fab
 ### Known limitations
 
 - Only Anvil region files are read. A dimension stored in another format is skipped with a warning and left untouched.
-- On the command line, LZ4-compressed chunks need an LZ4 library; without it they are kept and the report warns.
+- The command-line tool (`java -jar`) keeps LZ4-compressed chunks, and the report warns about them.
 - No NeoForge build for 1.20.1.
 
 [Unreleased]: https://github.com/Palawizard/chunk-pruner/compare/v0.1.0...HEAD
