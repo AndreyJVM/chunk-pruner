@@ -70,7 +70,7 @@ switch ($Loader) {
 if (-not $LargeWorld) {
     $LargeWorld = @(Get-ChildItem -Path (Join-Path $ProjectRoot "build/benchmark/world-$Minecraft-*/server/world") -Directory -ErrorAction SilentlyContinue |
         Select-Object -First 1 -ExpandProperty FullName)
-    if (-not $LargeWorld) { throw "No large world for ${Minecraft}: pass -LargeWorld or run scripts/make-benchmark-world.ps1 -Minecraft $Minecraft -Side 6." }
+    if (-not $LargeWorld) { throw "No large world for ${Minecraft}: pass -LargeWorld or run scripts/make-benchmark-world.ps1 -Minecraft $Minecraft -Side 8." }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $LargeWorld 'level.dat'))) { throw "No level.dat in $LargeWorld." }
 
