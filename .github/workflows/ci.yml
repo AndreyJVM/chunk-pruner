@@ -5,6 +5,7 @@ on:
     branches: [dev, main]
   push:
     branches: [dev, main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -12,13 +13,14 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   commit-messages:
     name: Commit messages and title
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -37,6 +39,7 @@ jobs:
   powershell:
     name: PowerShell 5.1 syntax (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +63,7 @@ jobs:
   core:
     name: Core tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -184,8 +188,11 @@ jobs:
   bands:
     name: List bands
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      publish: ${{ steps.publish.outputs.publish }}
+      files: ${{ steps.publish.outputs.files }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -196,6 +203,21 @@ jobs:
           matrix=$(jq -c '{include: [.bands[] as $b | $b.loaders | to_entries[]
             | {band: $b.id, loader: .key, path: .value.path, artifact: .value.artifact, gradleJava: .value.gradleJava}]}' versions/version-matrix.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      # One store file per band and loader. The stores get the band's declaredRange, the patches
+      # that passed the production-JAR smoke test; it is read on every run so a range the jq below
+      # cannot list fails before any tag.
+      - name: List the store files
+        id: publish
+        run: |
+          publish=$(jq -c '{include: [.bands[] as $b
+            | (if ($b.declaredRange | test("^\\[[^][(),]+\\]$")) then ($b.declaredRange | ltrimstr("[") | rtrimstr("]"))
+               else error("declaredRange \($b.declaredRange) of band \($b.id) is not a single patch: extend this jq to list its patches") end) as $game
+            | $b.loaders | to_entries[]
+            | {target: $b.compileTarget, game: $game, loader: .key, artifact: .value.artifact,
+               loaderName: {forge: "Forge", neoforge: "NeoForge", fabric: "Fabric"}[.key]}]}' versions/version-matrix.json)
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "files=$(jq '.include | length' <<< "$publish")" >> "$GITHUB_OUTPUT"
 
   build-band:
     name: ${{ matrix.band }} ${{ matrix.loader }}
@@ -262,6 +284,7 @@ jobs:
     name: Verify release artifacts
     needs: build-band
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -286,3 +309,233 @@ jobs:
       - name: Check every band and loader JAR
         shell: pwsh
         run: ./scripts/check-release-artifacts.ps1 -ArtifactsRoot release
+
+  # Runs beside the builds on a tag; the GitHub release and the stores wait for it, so a wrong
+  # setting stops the release before anything is published. The store tokens are secrets of the
+  # "release" environment, which only accepts tags matching v*.
+  release-check:
+    name: Check the release settings
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check that the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points to a commit that is not on main."; exit 1
+          fi
+
+      - name: Check the tag, the changelog and the release notes
+        run: |
+          version=$(grep -E '^mod_version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match mod_version $version."; exit 1
+          fi
+          if [ ! -f ".github/release-notes/$GITHUB_REF_NAME.md" ]; then
+            echo "::error::No .github/release-notes/$GITHUB_REF_NAME.md."; exit 1
+          fi
+          if ! grep -qF "## [$version] - " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $version."; exit 1
+          fi
+
+      - name: Check the store ids and tokens
+        env:
+          MODRINTH_ID: ${{ vars.MODRINTH_ID }}
+          CURSEFORGE_ID: ${{ vars.CURSEFORGE_ID }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+        run: |
+          missing=()
+          for name in MODRINTH_ID CURSEFORGE_ID MODRINTH_TOKEN CURSEFORGE_TOKEN; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Not set: ${missing[*]}."; exit 1
+          fi
+          agent="${GITHUB_REPOSITORY} release workflow"
+          # A public project answers with any token, so the token is checked on its own first
+          # (needs the "Read user data" scope).
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+            "https://api.modrinth.com/v2/user")
+          if [ "$code" != "200" ]; then
+            echo "::error::Modrinth answered HTTP $code to MODRINTH_TOKEN."; exit 1
+          fi
+          # A draft project is only visible with a token of its owner.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+            "https://api.modrinth.com/v2/project/$MODRINTH_ID")
+          if [ "$code" != "200" ]; then
+            echo "::error::Modrinth answered HTTP $code for project $MODRINTH_ID with MODRINTH_TOKEN."; exit 1
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "X-Api-Token: $CURSEFORGE_TOKEN" \
+            "https://minecraft.curseforge.com/api/game/versions")
+          if [ "$code" != "200" ]; then
+            echo "::error::CurseForge answered HTTP $code to CURSEFORGE_TOKEN."; exit 1
+          fi
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [release-check, powershell, core, fixtures, build-band, verify-artifacts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Download release JARs
+        uses: actions/download-artifact@v7
+        with:
+          path: release
+          pattern: chunk-pruner-*
+          merge-multiple: true
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Chunk Pruner ${{ github.ref_name }}
+          body_path: .github/release-notes/${{ github.ref_name }}.md
+          files: release/**/*.jar
+          prerelease: true
+          fail_on_unmatched_files: true
+          overwrite_files: false
+
+  # One store file per band and loader, so each Modrinth and CurseForge entry has one loader.
+  # Each store has its own job, so a rerun after a failure only touches the store that failed.
+  publish-curseforge:
+    name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to CurseForge
+    needs: [bands, release]
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.bands.outputs.publish) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Download the release JAR
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release
+
+      - name: Read the version
+        id: meta
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        uses: Kir-Antipov/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3.2
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: release/${{ matrix.artifact }}-*.jar
+          name: Chunk Pruner ${{ steps.meta.outputs.version }} for ${{ matrix.target }} (${{ matrix.loaderName }})
+          version: ${{ steps.meta.outputs.version }}+${{ matrix.target }}-${{ matrix.loader }}
+          version-type: beta
+          changelog-file: .github/release-notes/${{ github.ref_name }}.md
+          loaders: ${{ matrix.loader }}
+          game-versions: ${{ matrix.game }}
+          retry-attempts: 1
+
+  publish-modrinth:
+    name: Publish ${{ matrix.target }} ${{ matrix.loaderName }} to Modrinth
+    needs: [bands, release]
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.bands.outputs.publish) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Download the release JAR
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release
+
+      # Modrinth accepts a second version with the same number, so a rerun skips a file it already has.
+      - name: Look for this version on Modrinth
+        id: meta
+        env:
+          MODRINTH_ID: ${{ vars.MODRINTH_ID }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          TARGET: ${{ matrix.target }}
+          LOADER: ${{ matrix.loader }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          number="$version+$TARGET-$LOADER"
+          versions=$(curl -fsS -A "${GITHUB_REPOSITORY} release workflow" -H "Authorization: $MODRINTH_TOKEN" \
+            "https://api.modrinth.com/v2/project/$MODRINTH_ID/version")
+          found=$(jq --arg n "$number" '[.[] | select(.version_number == $n)] | length' <<< "$versions")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "published=$([ "$found" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ "$found" -eq 0 ] || echo "::notice::$number is already on Modrinth, skipping it."
+
+      - name: Publish
+        if: steps.meta.outputs.published == 'false'
+        uses: Kir-Antipov/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3.2
+        with:
+          modrinth-id: ${{ vars.MODRINTH_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: release/${{ matrix.artifact }}-*.jar
+          name: Chunk Pruner ${{ steps.meta.outputs.version }} for ${{ matrix.target }} (${{ matrix.loaderName }})
+          version: ${{ steps.meta.outputs.version }}+${{ matrix.target }}-${{ matrix.loader }}
+          version-type: beta
+          changelog-file: .github/release-notes/${{ github.ref_name }}.md
+          loaders: ${{ matrix.loader }}
+          game-versions: ${{ matrix.game }}
+          retry-attempts: 1
+
+  # The workflow passes no environment to mc-publish: the value chosen for the project is set
+  # here through the v3 API, which also checks that every file was published.
+  finalize-modrinth-metadata:
+    name: Set the Modrinth environment
+    needs: [bands, publish-modrinth]
+    # Also after a failed cell, so the versions already published get their environment.
+    if: ${{ !cancelled() && needs.bands.result == 'success' && needs.publish-modrinth.result != 'skipped' }}
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set every version of this release to optional on the client
+        env:
+          MODRINTH_ID: ${{ vars.MODRINTH_ID }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          EXPECTED: ${{ needs.bands.outputs.files }}
+          ENVIRONMENT: server_only_client_optional
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          api="https://api.modrinth.com/v3"
+          agent="${GITHUB_REPOSITORY} release workflow"
+          versions=$(curl -fsS -A "$agent" -H "Authorization: $MODRINTH_TOKEN" "$api/project/$MODRINTH_ID/version")
+          ids=$(jq -r --arg v "$version" '.[] | select(.version_number | startswith($v + "+")) | "\(.id) \(.version_number)"' <<< "$versions")
+          found=$(grep -c . <<< "$ids" || true)
+          failed=0
+          while read -r id number; do
+            [ -n "$id" ] || continue
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+              -H 'Content-Type: application/json' -d "{\"environment\":\"$ENVIRONMENT\"}" "$api/version/$id")
+            echo "HTTP $code $number"
+            [ "$code" = "204" ] || { echo "::error::Could not set the environment of $number (HTTP $code)."; failed=1; }
+          done <<< "$ids"
+          if [ "$found" != "$EXPECTED" ]; then
+            echo "::error::Modrinth has $found versions of $version, expected $EXPECTED."; exit 1
+          fi
+          exit "$failed"
