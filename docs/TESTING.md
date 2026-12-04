@@ -109,7 +109,7 @@ Run on 2026-12-02 from 09:01 to 09:02 on Arch Linux with Hyprland, with the Fabr
 
 What the screen offers and says is decided by `ScreenFlow` in the core, whose `ScreenFlowTest` drives it with real runs on the committed 1.21.1 world: Prune waits for a dry run before each prune, a failed dry run turns it off, a failed world backup stops the prune, and a world holding an interrupted prune says so, also after a run that failed halfway, and the next run says it finishes that prune, unless it cannot be finished. The test also runs a dry run and a prune with the settings the screen uses while it holds the session lock itself, and checks over every sequence of four runs and backup answers that Prune is on only right after a dry run that planned.
 
-Not covered: the read-only `backups` folder on Windows, whose `icacls` rule has not been run yet. `BackupJournalFixtureTest` checks the region count the bar is drawn from.
+Not covered: step 4 on Windows, where the script denies writes to the `backups` folder with `icacls` instead of `chmod`. `BackupJournalFixtureTest` checks the region count the bar is drawn from.
 
 ## Checks on Windows
 
