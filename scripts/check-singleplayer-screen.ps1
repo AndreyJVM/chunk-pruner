@@ -33,8 +33,8 @@ param(
 #      the screen says the world holds an interrupted prune, and a dry run finishes that prune,
 #      leaving the files of an uninterrupted prune and no journal;
 #   4. Startup, a copy of the committed world opened as the world list does, with auto-prune on in
-#      the config: the integrated server prunes it before it loads any level, as a command line
-#      prune would;
+#      the config: the integrated server prunes it before the first line it logs once its levels
+#      exist, as a command line prune would;
 # and that the client logs the six runs and no Chunk Pruner error. The client opens a window on the
 # desktop and closes it when the driver is done. The work folder is
 # build/singleplayer-screen/<version>-<loader>/. Works on Windows PowerShell 5.1 and on PowerShell 7;
@@ -316,8 +316,9 @@ $results += 'interrupted prune: the screen says so, and its dry run finishes the
 $serverStart = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Starting integrated minecraft server' })
 $e1Start = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Chunk Pruner: pruning for auto-prune before the world loads' })
 $e1Done = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Chunk Pruner: Removed .* Report: .*Startup' })
-$levels = [array]::FindIndex($logLines, [Predicate[string]] {
-        param($l) $l -match 'Preparing start region for dimension|Selecting global world spawn|Loading \d+ persistent chunks|logged in with entity id' })
+# The first line the game logs once it has created the levels; it logs nothing while it creates them.
+$levelLine = if ($Minecraft -eq '26.3') { 'Loading \d+ persistent chunks' } else { 'Preparing start region for dimension' }
+$levels = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match $levelLine })
 if ($serverStart -lt 0 -or $e1Start -le $serverStart -or $e1Done -le $e1Start -or $levels -le $e1Done) {
     throw "The client log does not show the integrated server pruning before it loads the levels (lines $serverStart, $e1Start, $e1Done, $levels)."
 }
