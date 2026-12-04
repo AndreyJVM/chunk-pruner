@@ -399,6 +399,7 @@ jobs:
           files: release/**/*.jar
           prerelease: true
           fail_on_unmatched_files: true
+          overwrite_files: false
 
   # One store file per band and loader, so each Modrinth and CurseForge entry has one loader.
   # Each store has its own job, so a rerun after a failure only touches the store that failed.
