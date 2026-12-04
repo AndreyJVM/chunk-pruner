@@ -1,31 +1,42 @@
 [CmdletBinding()]
 param(
-    # The Fabric band JAR of that version, loaded in the real client.
+    # The band JAR of that version and loader, loaded in the real client.
     [Parameter(Mandatory)]
     [string]$Jar,
     [ValidateSet('1.20.1', '1.21.1', '26.3')]
     [string]$Minecraft = '1.21.1',
+    [ValidateSet('fabric', 'forge', 'neoforge')]
+    [string]$Loader = 'fabric',
+    # A large normal-terrain world of that version (the world folder, with level.dat), whose prune
+    # lasts long enough for the progress bar to show. Defaults to the first
+    # build/benchmark/world-<version>-<side>/server/world made by scripts/make-benchmark-world.ps1.
+    [string]$LargeWorld,
     [string]$Launcher,
     [string]$ClientRoot
 )
 
-# The singleplayer screen (E2) in the real Fabric client of one Minecraft version (docs/TESTING.md,
-# Singleplayer screen with the real client).
-# The client loads the band JAR and the test mod testmod/screen-driver, built
-# for that version, which opens the Edit World screen of a copy of the committed world of that
-# version, presses the Chunk Pruner button, runs a dry run, then prunes after the vanilla world
-# backup, and closes the game. The driver checks that Prune waits for a dry run, again after the
-# prune, and that no button or Escape leaves the screen during a run. The script checks:
-#   1. the screen opens from the Edit World button with its settings, and the dry run changes no
-#      region file;
-#   2. while the screen is open, the command line refuses the world (exit code 3): the Edit World
-#      screen holds its session lock;
-#   3. the prune makes the vanilla world backup first (its zip holds the region, entities and poi
-#      files as they were before the prune), then leaves the same region, entities and poi files
-#      as the command line prune of another copy, with its own backup and no journal left, and
-#      the client logs the two runs and no Chunk Pruner error.
-# The client opens a window on the desktop and closes it when the driver is done. The work folder
-# is build/singleplayer-screen/<version>/. Works on Windows PowerShell 5.1 and on PowerShell 7;
+# The singleplayer screen (E2) and a startup run of the integrated server (E1) in the real client of
+# one Minecraft version and loader (docs/TESTING.md, Singleplayer screen with the real client).
+# The client loads the band JAR and the test mod testmod/screen-driver, built for that version and
+# loader, which works through four worlds and closes the game (see ScreenDriver). The script checks:
+#   1. ScreenTest, a copy of the committed world: the screen opens from the Edit World button with
+#      its settings, the dry run changes no region file, the command line refuses the world while
+#      the screen is open (exit code 3), and the prune after the vanilla world backup leaves the
+#      files of a command line prune, a backup and no journal; the backup zip holds the world as it
+#      was before the prune;
+#   2. Progress, a copy of the large world: with the client's backups folder read-only, the world
+#      backup fails and nothing changes; then "I know what I'm doing!" with backup off in the config
+#      prunes without any backup, the progress bar shows during the prune, and the files are those
+#      of a command line prune;
+#   3. Interrupted, a copy of the committed world whose prune was killed after its first region:
+#      the screen says the world holds an interrupted prune, and a dry run finishes that prune,
+#      leaving the files of an uninterrupted prune and no journal;
+#   4. Startup, a copy of the committed world opened as the world list does, with auto-prune on in
+#      the config: the integrated server prunes it before it loads any level, as a command line
+#      prune would;
+# and that the client logs the six runs and no Chunk Pruner error. The client opens a window on the
+# desktop and closes it when the driver is done. The work folder is
+# build/singleplayer-screen/<version>-<loader>/. Works on Windows PowerShell 5.1 and on PowerShell 7;
 # checked so far on Linux with Hyprland.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -41,34 +52,88 @@ if ($help.Code -ne 0) { throw "java -jar $Jar --help answered exit code $($help.
 $launcherPath = Get-PortableMc -Launcher $Launcher
 $clientRoot = Get-ClientRoot -ClientRoot $ClientRoot
 
-$band = (Get-VersionMatrix).bands | Where-Object { $_.compileTarget -eq $Minecraft } | Select-Object -First 1
-$fabric = $band.loaders.fabric
-$bandDir = Get-BandDirectory $fabric
-$loaderVersion = (Get-BandProperties $fabric)['fabric_loader_version']
+$matrix = Get-VersionMatrix
+$band = $matrix.bands | Where-Object { $_.compileTarget -eq $Minecraft } | Select-Object -First 1
+$loaderConfig = $band.loaders.$Loader
+if (-not $loaderConfig) { throw "The $Minecraft band has no $Loader loader." }
+$bandDir = Get-BandDirectory $loaderConfig
+$bandProps = Get-BandProperties $loaderConfig
+switch ($Loader) {
+    'fabric' { $version = "fabric:${Minecraft}:$($bandProps['fabric_loader_version'])"; $driverProject = '' }
+    'forge' {
+        $version = "forge::$Minecraft-$($bandProps['forge_version'])"
+        $driverProject = if ($Minecraft -eq '26.3') { 'forge-26.3' } else { 'forge' }
+    }
+    'neoforge' { $version = "neoforge::$($bandProps['neo_version'])"; $driverProject = 'neoforge' }
+}
 
-$work = Join-Path $ProjectRoot "build/singleplayer-screen/$Minecraft"
-if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+if (-not $LargeWorld) {
+    $LargeWorld = @(Get-ChildItem -Path (Join-Path $ProjectRoot "build/benchmark/world-$Minecraft-*/server/world") -Directory -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName)
+    if (-not $LargeWorld) { throw "No large world for ${Minecraft}: pass -LargeWorld or run scripts/make-benchmark-world.ps1 -Minecraft $Minecraft -Side 6." }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $LargeWorld 'level.dat'))) { throw "No level.dat in $LargeWorld." }
+
+function Set-FolderWritable {
+    # A world backup into a folder the game cannot write to fails with an I/O error.
+    param([string]$Path, [bool]$Writable)
+    if ($OnWindows) {
+        $who = "$env:USERDOMAIN\$env:USERNAME"
+        if ($Writable) { & icacls $Path /remove:d $who | Out-Null } else { & icacls $Path /deny "${who}:(OI)(CI)(W)" | Out-Null }
+    } else {
+        & chmod $(if ($Writable) { '755' } else { '555' }) $Path
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Could not change the rights on $Path." }
+}
+
+$work = Join-Path $ProjectRoot "build/singleplayer-screen/$Minecraft-$Loader"
 $gameDir = Join-Path $work 'client'
+$backupsDir = Join-Path $gameDir 'backups'
+if (Test-Path -LiteralPath $backupsDir) { Set-FolderWritable -Path $backupsDir -Writable $true }
+if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 $mods = Join-Path $gameDir 'mods'
+$saves = Join-Path $gameDir 'saves'
 $signals = Join-Path $work 'signals'
-New-Item -ItemType Directory -Path $mods -Force | Out-Null
+New-Item -ItemType Directory -Path $mods, $saves, $backupsDir -Force | Out-Null
 
 # The driver is built with the band's Gradle wrapper, against the band's Minecraft and loader.
 $driverDir = Join-Path $ProjectRoot 'testmod/screen-driver'
-Invoke-Gradle -ProjectDirectory $bandDir -GradleJava $fabric.gradleJava -Arguments @('-p', $driverDir, 'build', '-q', "-Pminecraft=$Minecraft")
+if ($driverProject) { $driverDir = Join-Path $driverDir $driverProject }
+Invoke-Gradle -ProjectDirectory $bandDir -GradleJava $loaderConfig.gradleJava -Arguments @('-p', $driverDir, 'build', '-q', "-Pminecraft=$Minecraft")
 Copy-Item -LiteralPath (Join-Path $driverDir 'build/libs/chunk-pruner-screen-driver.jar') -Destination $mods
 Copy-Item -LiteralPath $Jar -Destination $mods
+# The test sources of the core hold the tool that interrupts a prune.
+$coreDir = Join-Path $ProjectRoot 'core'
+Invoke-Gradle -ProjectDirectory $coreDir -GradleJava $matrix.core.gradleJava -Arguments @('writeFixtureClasspath', '-q')
+$classpath = (Get-Content -LiteralPath (Join-Path $coreDir 'build/fixture-classpath.txt') -Raw).Trim()
 
-$source = Join-Path $ProjectRoot "core/src/test/fixtures/worlds/$Minecraft/world"
-$world = Join-Path $gameDir 'saves/ScreenTest'
-New-Item -ItemType Directory -Path (Split-Path -Parent $world) -Force | Out-Null
-Copy-Item -LiteralPath $source -Destination $world -Recurse
-$reference = Join-Path $work 'command-line'
-Copy-Item -LiteralPath $source -Destination $reference -Recurse
-$before = Get-StorageHashes -World $world
+function Copy-World {
+    param([string]$From, [string]$To)
+    Copy-Item -LiteralPath $From -Destination $To -Recurse
+    foreach ($left in 'session.lock', 'chunkpruner') {
+        $path = Join-Path $To $left
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
+}
+
+function Invoke-Cli {
+    param([string[]]$Arguments)
+    $result = Invoke-NativeCapture -FilePath $javaExe -Arguments (@('-jar', $Jar) + $Arguments)
+    $shown = ($Arguments -join ' ').Replace($ProjectRoot + [IO.Path]::DirectorySeparatorChar, '')
+    Write-Host "  java -jar $(Split-Path -Leaf $Jar) $shown -> exit $($result.Code)"
+    return $result
+}
+
+function Write-ClientConfig {
+    # Auto-prune is on for the Startup world (E1); the screen does not use it.
+    param([bool]$Backup)
+    $config = @{ backup = $Backup; autoPrune = @{ enabled = $true; intervalDays = 7; mode = 'prune' } }
+    New-Item -ItemType Directory -Path (Join-Path $gameDir 'config') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $gameDir 'config/chunkpruner.json') -Value ($config | ConvertTo-Json) -Encoding ascii
+}
 
 function Wait-Signal {
-    param([hashtable]$Client, [string]$Name, [int]$Seconds)
+    param([hashtable]$Client, [string]$Name, [int]$Seconds = 300)
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         $failed = Join-Path $signals 'failed'
@@ -81,27 +146,62 @@ function Wait-Signal {
     throw "The screen driver did not reach '$Name' within $Seconds s."
 }
 
-function Invoke-Cli {
-    param([string[]]$Arguments)
-    $result = Invoke-NativeCapture -FilePath $javaExe -Arguments (@('-jar', $Jar) + $Arguments)
-    $shown = ($Arguments -join ' ').Replace($ProjectRoot + [IO.Path]::DirectorySeparatorChar, '')
-    Write-Host "  java -jar $(Split-Path -Leaf $Jar) $shown -> exit $($result.Code)"
-    return $result
+function Send-GoAhead {
+    param([string]$Name)
+    Set-Content -LiteralPath (Join-Path $signals $Name) -Value '' -Encoding ascii
 }
 
+function Get-FirstLine {
+    param([string]$Text, [string]$Pattern)
+    return ($Text -split "`n" | Where-Object { $_ -match $Pattern } | Select-Object -First 1)
+}
+
+function Get-WorldBackups {
+    return @(Get-ChildItem -LiteralPath $backupsDir -File -Filter '*.zip' -ErrorAction SilentlyContinue)
+}
+
+$source = Join-Path $ProjectRoot "core/src/test/fixtures/worlds/$Minecraft/world"
+$world = Join-Path $saves 'ScreenTest'
+Copy-World -From $source -To $world
+$before = Get-StorageHashes -World $world
+$reference = Join-Path $work 'command-line'
+Copy-World -From $source -To $reference
+$cli = Invoke-Cli -Arguments @('--world', $reference)
+if ($cli.Code -ne 0) { throw "The command line prune of the reference copy failed: $($cli.Output)" }
+$referenceSummary = Get-FirstLine -Text $cli.Output -Pattern '^Removed '
+$referenceHashes = Get-StorageHashes -World $reference
+
+Write-Host "  copying the large world $LargeWorld"
+$large = Join-Path $saves 'Progress'
+Copy-World -From $LargeWorld -To $large
+$largeBefore = Get-StorageHashes -World $large
+$largeReference = Join-Path $work 'command-line-large'
+Copy-World -From $LargeWorld -To $largeReference
+$noBackupConfig = Join-Path $work 'no-backup.json'
+Set-Content -LiteralPath $noBackupConfig -Value '{ "backup": false }' -Encoding ascii
+$cli = Invoke-Cli -Arguments @('--world', $largeReference, '--config', $noBackupConfig)
+if ($cli.Code -ne 0) { throw "The command line prune of the large reference copy failed: $($cli.Output)" }
+$largeReferenceHashes = Get-StorageHashes -World $largeReference
+
+$interrupted = Join-Path $saves 'Interrupted'
+Copy-World -From $source -To $interrupted
+$tool = Invoke-NativeCapture -FilePath $javaExe -Arguments @('-cp', $classpath, 'fr.palawi.chunkpruner.core.fixture.FixturePruneTool', 'interrupt', $interrupted)
+if ($tool.Code -ne 0) { throw "The prune of the Interrupted world was not left interrupted: $($tool.Output)" }
+$startupWorld = Join-Path $saves 'Startup'
+Copy-World -From $source -To $startupWorld
+Write-ClientConfig -Backup $true
+
 $results = @()
-$client = Start-RealClient -Launcher $launcherPath -Root $clientRoot -Version "fabric:${Minecraft}:$loaderVersion" -JavaExe $javaExe `
-    -Name 'Player' -GameDir $gameDir -JvmArgs @(
-        # The driver stays in the menus and never loads the world, so the game needs less memory.
-        '-Xmx1G', '-Dchunkpruner.driver.world=ScreenTest', "-Dchunkpruner.driver.signals=$signals")
+$client = Start-RealClient -Launcher $launcherPath -Root $clientRoot -Version $version -JavaExe $javaExe `
+    -Name 'Player' -GameDir $gameDir -JvmArgs @('-Xmx2G', "-Dchunkpruner.driver.signals=$signals")
 try {
-    # The first run of the Fabric version installs it before the game starts.
+    # The first run of a loader version installs it before the game starts.
     $opened = Wait-Signal -Client $client -Name 'screen-open' -Seconds 600
     if ($opened -notmatch 'Settings from config[\\/]chunkpruner\.json') { throw "The screen opened without its settings: $opened" }
-    Write-Host "  screen: $(($opened -split "`n" | Where-Object { $_ } | Select-Object -First 1))"
-    $dry = Wait-Signal -Client $client -Name 'dry-run-done' -Seconds 300
+    Write-Host "  screen: $(Get-FirstLine -Text $opened -Pattern '\S')"
+    $dry = Wait-Signal -Client $client -Name 'dry-run-done'
     if ($dry -notmatch 'A prune would remove') { throw "The dry run on the screen ended with: $dry" }
-    Write-Host "  dry run: $(($dry -split "`n" | Where-Object { $_ -match 'A prune would remove' } | Select-Object -First 1))"
+    Write-Host "  dry run: $(Get-FirstLine -Text $dry -Pattern 'A prune would remove')"
     Compare-Hashes -Expected $before -Actual (Get-StorageHashes -World $world) -What 'after the dry run on the screen'
     $results += 'screen: the Edit World button opens it, and its dry run changes no region, entities or poi file'
 
@@ -111,36 +211,70 @@ try {
     }
     $results += 'lock: with the screen open, the command line refuses the world with exit code 3'
 
-    Set-Content -LiteralPath (Join-Path $signals 'go-prune') -Value '' -Encoding ascii
-    $pruned = Wait-Signal -Client $client -Name 'prune-done' -Seconds 300
+    Send-GoAhead 'go-prune'
+    $pruned = Wait-Signal -Client $client -Name 'prune-done'
     if ($pruned -notmatch 'Removed .* unvisited chunks .* Backup in ' -or $pruned -match 'last step failed') {
         throw "The prune on the screen ended with: $pruned"
     }
-    $summary = ($pruned -split "`n" | Where-Object { $_ -match '^Removed ' } | Select-Object -First 1)
+    $summary = Get-FirstLine -Text $pruned -Pattern '^Removed '
     Write-Host "  prune: $summary"
+
+    $largeDry = Wait-Signal -Client $client -Name 'large-dry-run-done'
+    if ($largeDry -notmatch 'A prune would remove') { throw "The dry run of the large world ended with: $largeDry" }
+    Set-FolderWritable -Path $backupsDir -Writable $false
+    Send-GoAhead 'go-backup-fails'
+    $failedBackup = Wait-Signal -Client $client -Name 'backup-failed'
+    Set-FolderWritable -Path $backupsDir -Writable $true
+    if ($failedBackup -notmatch 'The world backup failed, so nothing was pruned') { throw "After the failed world backup, the screen says: $failedBackup" }
+    Compare-Hashes -Expected $largeBefore -Actual (Get-StorageHashes -World $large) -What 'after the failed world backup'
+    if (Test-Path -LiteralPath (Join-Path $large 'chunkpruner/journal.json')) { throw 'The failed world backup left a journal.' }
+    if ((Get-WorldBackups).Count -ne 1) { throw "After the failed world backup, the backups folder holds $((Get-WorldBackups).Count) zip files, not 1." }
+    $results += 'failed world backup: the screen says nothing was pruned, Prune stays on, and no file, journal or zip changed'
+
+    Write-ClientConfig -Backup $false
+    Send-GoAhead 'go-skip'
+    $skipped = Wait-Signal -Client $client -Name 'skip-done'
+    Write-ClientConfig -Backup $true
+    Send-GoAhead 'go-interrupted'
+    if ($skipped -notmatch 'Removed .* unvisited chunks .* No backup was made\.') { throw "The prune without a world backup ended with: $skipped" }
+    $bar = Get-FirstLine -Text $skipped -Pattern '^bar: '
+    if ($bar -notmatch '^bar: \d+ of \d+ regions') { throw "The progress bar of the large world's prune was not seen ($bar)." }
+    Write-Host "  prune without backup: $(Get-FirstLine -Text $skipped -Pattern '^Removed ')"
+    Write-Host "  progress $bar"
+
+    $unfinished = Wait-Signal -Client $client -Name 'interrupted-open'
+    if ($unfinished -notmatch 'This world holds an interrupted prune') { throw "The screen of the Interrupted world says: $unfinished" }
+    $resumed = Wait-Signal -Client $client -Name 'resumed-done'
+    if ($resumed -notmatch 'An interrupted prune was finished first: Removed ') { throw "The dry run of the Interrupted world ended with: $resumed" }
+    Write-Host "  resumed: $(Get-FirstLine -Text $resumed -Pattern 'finished first')"
+
+    Wait-Signal -Client $client -Name 'startup-joined' | Out-Null
     Wait-Signal -Client $client -Name 'closed' -Seconds 60 | Out-Null
     $game = Get-Process -Id $client.GamePid -ErrorAction SilentlyContinue
-    if ($game -and -not $game.WaitForExit(60000)) { throw 'The real client did not stop within a minute of closing its screens.' }
+    if ($game -and -not $game.WaitForExit(60000)) { throw 'The real client did not stop within a minute of the driver closing it.' }
     $client.Launcher.WaitForExit(30000) | Out-Null
     $crashes = @(Get-ChildItem -LiteralPath (Join-Path $gameDir 'crash-reports') -File -ErrorAction SilentlyContinue)
     if ($crashes.Count -gt 0) { throw "The real client wrote a crash report: $($crashes[0].Name)" }
     $clientLog = Get-RealClientLog -Client $client
-    # Without the lines of the two runs, the log was not read and holds no proof of anything.
-    $runs = @($clientLog -split "`r?`n" | Where-Object { $_ -match 'Chunk Pruner: .* Report: ' })
-    if ($runs.Count -ne 2) { throw "The client log has $($runs.Count) Chunk Pruner run lines, not the dry run and the prune." }
-    $modErrors = @($clientLog -split "`r?`n" | Where-Object { $_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner' })
-    if ($modErrors.Count -gt 0) { throw "The real client logged Chunk Pruner errors:`n$($modErrors -join "`n")" }
     $client = $null
 } finally {
+    if (Test-Path -LiteralPath $backupsDir) { Set-FolderWritable -Path $backupsDir -Writable $true }
     if ($client) { Stop-RealClientProcess -Client $client }
 }
 
-$cli = Invoke-Cli -Arguments @('--world', $reference)
-if ($cli.Code -ne 0) { throw "The command line prune of the reference copy failed: $($cli.Output)" }
-Compare-Hashes -Expected (Get-StorageHashes -World $reference) -Actual (Get-StorageHashes -World $world) -What 'the screen prune against the command line prune'
+$logLines = @($clientLog -split "`r?`n")
+# Without the lines of the six runs, the log was not read and holds no proof of anything.
+$runs = @($logLines | Where-Object { $_ -match 'Chunk Pruner: .* Report: ' })
+if ($runs.Count -ne 6) { throw "The client log has $($runs.Count) Chunk Pruner run lines, not 6 (two on ScreenTest and Progress, one on Interrupted and Startup)." }
+$modErrors = @($logLines | Where-Object { $_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner' })
+if ($modErrors.Count -gt 0) { throw "The real client logged Chunk Pruner errors:`n$($modErrors -join "`n")" }
+
+Compare-Hashes -Expected $referenceHashes -Actual (Get-StorageHashes -World $world) -What 'the screen prune against the command line prune'
 if (Test-Path -LiteralPath (Join-Path $world 'chunkpruner/journal.json')) { throw 'The prune on the screen left its journal.' }
-$worldBackups = @(Get-ChildItem -LiteralPath (Join-Path $gameDir 'backups') -File -Filter '*.zip' -ErrorAction SilentlyContinue)
-if ($worldBackups.Count -ne 1) { throw "The vanilla world backup made $($worldBackups.Count) zip files in the client's backups folder." }
+$worldBackups = @(Get-WorldBackups)
+if ($worldBackups.Count -ne 1 -or $worldBackups[0].Name -notmatch '_ScreenTest\.zip$') {
+    throw "The client's backups folder holds $($worldBackups.Count) zip files, not the one of ScreenTest."
+}
 # A backup made after the prune started would hold pruned files.
 $unzipped = Join-Path $work 'world-backup'
 Expand-Archive -LiteralPath $worldBackups[0].FullName -DestinationPath $unzipped
@@ -149,10 +283,35 @@ $restore = @(Get-ChildItem -LiteralPath (Join-Path $world 'chunkpruner/backups')
 if ($restore.Count -ne 1) { throw "The prune on the screen left $($restore.Count) backups with a restore.txt." }
 $results += "prune: after the world backup ($($worldBackups[0].Name), files as before the prune), $summary; the region, entities and poi files are those of a command line prune, with a backup and no journal"
 
+Compare-Hashes -Expected $largeReferenceHashes -Actual (Get-StorageHashes -World $large) -What 'the prune without a world backup against the command line prune'
+foreach ($left in 'chunkpruner/journal.json', 'chunkpruner/backups') {
+    if (Test-Path -LiteralPath (Join-Path $large $left)) { throw "The prune without a world backup left $left." }
+}
+$results += "I know what I'm doing: no world backup and no backup of its own, the files of a command line prune, and the progress $bar"
+
+Compare-Hashes -Expected $referenceHashes -Actual (Get-StorageHashes -World $interrupted) -What 'the finished interrupted prune against the command line prune'
+if (Test-Path -LiteralPath (Join-Path $interrupted 'chunkpruner/journal.json')) { throw 'The finished interrupted prune left its journal.' }
+$results += 'interrupted prune: the screen says so, and its dry run finishes the prune with the files of an uninterrupted one and no journal'
+
+# E1: the integrated server starts, prunes, and only then loads the levels.
+$serverStart = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Starting integrated minecraft server' })
+$e1Start = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Chunk Pruner: pruning for auto-prune before the world loads' })
+$e1Done = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Chunk Pruner: Removed .* Report: .*Startup' })
+$levels = [array]::FindIndex($logLines, [Predicate[string]] {
+        param($l) $l -match 'Preparing start region for dimension|Selecting global world spawn|Loading \d+ persistent chunks|logged in with entity id' })
+if ($serverStart -lt 0 -or $e1Start -le $serverStart -or $e1Done -le $e1Start -or $levels -le $e1Done) {
+    throw "The client log does not show the integrated server pruning before it loads the levels (lines $serverStart, $e1Start, $e1Done, $levels)."
+}
+$e1Summary = ($logLines[$e1Done] -replace '^.*Chunk Pruner: ', '') -replace ' Report: .*$', ''
+if ($e1Summary -ne $referenceSummary) { throw "The startup prune says '$e1Summary', the command line prune '$referenceSummary'." }
+if (-not (Test-Path -LiteralPath (Join-Path $startupWorld 'chunkpruner/auto-prune.json'))) { throw 'The startup prune did not record its auto-prune run.' }
+$results += "integrated server startup: auto-prune prunes the Startup world before its levels load, as the command line does ($e1Summary)"
+
 $screenshots = Join-Path $gameDir 'screenshots'
-foreach ($shot in 'chunkpruner-edit-world.png', 'chunkpruner-dry-run.png', 'chunkpruner-prune.png') {
-    if (-not (Test-Path -LiteralPath (Join-Path $screenshots $shot) -PathType Leaf)) { throw "The screen driver took no screenshot $shot." }
+foreach ($shot in 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-run', 'backup-failed', 'backup-prompt-no-backup',
+    'progress-large', 'no-backup', 'interrupted', 'resumed', 'startup-world') {
+    if (-not (Test-Path -LiteralPath (Join-Path $screenshots "chunkpruner-$shot.png") -PathType Leaf)) { throw "The screen driver took no screenshot chunkpruner-$shot.png." }
 }
 Write-Host "Screenshots: $screenshots"
-Write-Host 'Singleplayer screen checks:' -ForegroundColor Green
+Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }

@@ -4,8 +4,9 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4' apply false
 }
 
-// The same Minecraft and loader as the Fabric band whose screen this mod drives:
-// -Pminecraft=1.20.1, 1.21.1 (the default) or 26.3.
+// The Fabric build of the screen driver, with the same Minecraft and loader as the Fabric band
+// whose screen it drives: -Pminecraft=1.20.1, 1.21.1 (the default) or 26.3. The Forge and NeoForge
+// builds of the same sources are in forge/, forge-26.3/ and neoforge/.
 def mcVersion = findProperty('minecraft') ?: '1.21.1'
 def band = new Properties()
 file("../../versions/${mcVersion}-fabric/gradle.properties").withInputStream { band.load(it) }
@@ -27,7 +28,9 @@ dependencies {
     }
 }
 
-sourceSets.main.java.srcDir "src/mc${mcVersion}/java"
+// The driver itself, what differs between versions, and the Fabric entry point and metadata.
+sourceSets.main.java.srcDirs "src/mc${mcVersion}/java", 'src/fabric/java'
+sourceSets.main.resources.srcDirs 'src/fabric/resources'
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(band.java_release as int)

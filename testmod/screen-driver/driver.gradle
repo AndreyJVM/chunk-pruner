@@ -1,0 +1,33 @@
+// Applied by the Forge and NeoForge builds of the screen driver (forge/, forge-26.3/, neoforge/)
+// after their plugins block, with ext.driverLoader set. -Pminecraft picks the band whose
+// Minecraft, loader and Java the build uses; the sources are those of the Fabric build, with the
+// loader's own entry point and metadata.
+ext.mcVersion = findProperty('minecraft') ?: '1.21.1'
+ext.band = new Properties()
+file("../../../versions/${mcVersion}-${driverLoader}/gradle.properties").withInputStream { band.load(it) }
+def javaRelease = band.java_release as int
+
+sourceSets.main {
+    java.srcDirs = ['../src/main/java', "../src/mc${mcVersion}/java", "../src/${driverLoader}/java"]
+    resources.srcDirs = ["../src/${driverLoader}/resources", "../src/mc${mcVersion}/resources"]
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(javaRelease)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = javaRelease
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    inputs.property 'loaderVersionRange', band.loader_version_range
+    filesMatching('META-INF/mods.toml') {
+        expand loader_version_range: band.loader_version_range
+    }
+}
+
+base {
+    archivesName = 'chunk-pruner-screen-driver'
+}

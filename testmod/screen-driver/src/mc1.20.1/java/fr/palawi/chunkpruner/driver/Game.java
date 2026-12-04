@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
 import net.minecraft.world.level.storage.LevelStorageSource;
 
@@ -49,5 +50,10 @@ final class Game {
 
     static void screenshot(Minecraft game, String name) {
         Screenshot.grab(game.gameDirectory, name, game.getMainRenderTarget(), message -> {});
+    }
+
+    /** As the Play Selected World button of the world list does. */
+    static void openWorld(Minecraft game, String world) {
+        game.createWorldOpenFlows().loadLevel(new TitleScreen(), world);
     }
 }

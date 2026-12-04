@@ -3,10 +3,10 @@
   "id": "chunkpruner_screen_driver",
   "version": "0.0.0",
   "name": "Chunk Pruner screen driver",
-  "description": "Test tool: presses the Chunk Pruner buttons of the Edit World screen in the real client.",
+  "description": "Test tool: presses the Chunk Pruner buttons in the real client.",
   "environment": "client",
   "entrypoints": {
-    "client": ["fr.palawi.chunkpruner.driver.ScreenDriver"]
+    "client": ["fr.palawi.chunkpruner.driver.fabric.FabricEntry"]
   },
   "depends": {
     "fabricloader": "*",
