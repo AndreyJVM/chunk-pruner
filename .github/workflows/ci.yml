@@ -493,8 +493,9 @@ jobs:
           game-versions: ${{ matrix.game }}
           retry-attempts: 1
 
-  # mc-publish cannot set Modrinth's per-version environment, so new versions come out as
-  # "unknown"; this sets them through the v3 API and checks that every file was published.
+  # mc-publish sets the Modrinth environment from each JAR's metadata, or leaves it unset, not
+  # the value chosen for the project; this sets it through the v3 API and checks that every
+  # file was published.
   finalize-modrinth-metadata:
     name: Set the Modrinth environment
     needs: [bands, publish-modrinth]
