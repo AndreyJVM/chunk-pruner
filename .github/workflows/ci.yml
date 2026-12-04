@@ -305,7 +305,8 @@ jobs:
         shell: pwsh
         run: ./scripts/check-release-artifacts.ps1 -ArtifactsRoot release
 
-  # Runs first on a tag, so a missing setting stops the release before anything is published.
+  # Runs beside the builds on a tag; the GitHub release and the stores wait for it, so a wrong
+  # setting stops the release before anything is published.
   release-check:
     name: Check the release settings
     if: startsWith(github.ref, 'refs/tags/v')
@@ -323,7 +324,7 @@ jobs:
           if [ ! -f ".github/release-notes/$GITHUB_REF_NAME.md" ]; then
             echo "::error::No .github/release-notes/$GITHUB_REF_NAME.md."; exit 1
           fi
-          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+          if ! grep -qF "## [$version] - " CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no section for $version."; exit 1
           fi
 
@@ -342,6 +343,13 @@ jobs:
             echo "::error::Not set: ${missing[*]}."; exit 1
           fi
           agent="${GITHUB_REPOSITORY} release workflow"
+          # A public project answers with any token, so the token is checked on its own first
+          # (needs the "Read user data" scope).
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+            "https://api.modrinth.com/v2/user")
+          if [ "$code" != "200" ]; then
+            echo "::error::Modrinth answered HTTP $code to MODRINTH_TOKEN."; exit 1
+          fi
           # A draft project is only visible with a token of its owner.
           code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
             "https://api.modrinth.com/v2/project/$MODRINTH_ID")
