@@ -8,8 +8,9 @@ param(
     [ValidateSet('fabric', 'forge', 'neoforge')]
     [string]$Loader = 'fabric',
     # A large normal-terrain world of that version (the world folder, with level.dat), whose prune
-    # lasts long enough for the progress bar to show. Defaults to the first
-    # build/benchmark/world-<version>-<side>/server/world made by scripts/make-benchmark-world.ps1.
+    # lasts long enough for the progress bar and its text to show. Defaults to the
+    # build/benchmark/world-<version>-<side>/server/world of the smallest side of 8 or more, made by
+    # scripts/make-benchmark-world.ps1.
     [string]$LargeWorld,
     [string]$Launcher,
     [string]$ClientRoot
@@ -68,8 +69,12 @@ switch ($Loader) {
 }
 
 if (-not $LargeWorld) {
-    $LargeWorld = @(Get-ChildItem -Path (Join-Path $ProjectRoot "build/benchmark/world-$Minecraft-*/server/world") -Directory -ErrorAction SilentlyContinue |
-        Select-Object -First 1 -ExpandProperty FullName)
+    # A larger world only makes the copies longer.
+    $LargeWorld = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'build/benchmark') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match "^world-$([regex]::Escape($Minecraft))-(\d+)$" -and [int]$Matches[1] -ge 8 } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'server/world/level.dat') } |
+        Sort-Object { [int]($_.Name -replace '^.*-', '') } |
+        Select-Object -First 1 | ForEach-Object { Join-Path $_.FullName 'server/world' })
     if (-not $LargeWorld) { throw "No large world for ${Minecraft}: pass -LargeWorld or run scripts/make-benchmark-world.ps1 -Minecraft $Minecraft -Side 8." }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $LargeWorld 'level.dat'))) { throw "No level.dat in $LargeWorld." }
