@@ -1,6 +1,6 @@
 # Chunk Pruner
 
-### Deletes unused chunks to reduce Minecraft world size, with a dry run and backups first
+### Deletes unused chunks to reduce Minecraft world size, with dry runs and backups
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.20.1%20%7C%201.21.1%20%7C%2026.3-62B47A?logo=minecraft&logoColor=white)](docs/SUPPORT.md)
 [![Loaders](https://img.shields.io/badge/Loaders-Forge%20%7C%20Fabric%20%7C%20NeoForge-2d6a4f)](docs/SUPPORT.md)
@@ -10,7 +10,7 @@ Chunk Pruner is a mod for Forge, NeoForge and Fabric that trims a world by delet
 
 ## Why worlds get big
 
-Every chunk records how long players have spent near it, its `InhabitedTime`. Chunks that were only seen from a distance, while flying with a high view distance or during pregeneration, stay at zero and usually make up most of a world's size, and of its backups. Deleting them is safe for terrain: the game generates them again from the same seed when someone goes there. Areas pruned after new worldgen mods were added get the new generation.
+Every chunk records how long players have spent near it, its `InhabitedTime`. Chunks that were only seen from a distance, while flying with a high view distance or during pregeneration, stay at zero and usually make up most of a world's size, and of its backups. The game generates them again from the same seed when someone goes there. Areas pruned after new worldgen mods were added get the new generation.
 
 The usual way is to open the world in MCA Selector, filter on `InhabitedTime` and delete the selection by hand. Chunk Pruner does the same job inside the server, with fixed rules, a report before anything changes, and a backup of every file it rewrites.
 
@@ -48,7 +48,7 @@ The full rules are in [docs/SPEC.md](docs/SPEC.md).
 2. Put it in the server's `mods` folder. On a client it is optional and only adds the singleplayer screen.
 3. Start the server once to create `config/chunkpruner.json`.
 
-Java 17 for 1.20.1, 21 for 1.21.1 and 25 for 26.3, as Minecraft itself requires. Other versions are listed in [docs/SUPPORT.md](docs/SUPPORT.md).
+Java 17 for 1.20.1, 21 for 1.21.1 and 25 for 26.3, as Minecraft itself requires. Support for more Minecraft versions is planned in [docs/SUPPORT.md](docs/SUPPORT.md).
 
 ## Usage
 
