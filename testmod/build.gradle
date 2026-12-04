@@ -1,0 +1,18 @@
+plugins {
+    id 'com.diffplug.spotless' version '8.11.0'
+}
+
+repositories {
+    mavenCentral()
+}
+
+spotless {
+    java {
+        target '**/src/**/*.java', 'join-bot/*.java'
+        targetExclude '**/build/**'
+        palantirJavaFormat('2.103.0')
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
