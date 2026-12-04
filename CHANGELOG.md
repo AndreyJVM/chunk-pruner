@@ -4,4 +4,26 @@ All notable changes to Chunk Pruner are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
-Nothing released yet.
+## [0.1.0] - 2026-12-04
+
+First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fabric, NeoForge).
+
+### Added
+
+- Pruning of unused chunks: a chunk is removed from `region/`, `entities/` and `poi/` when no keep rule keeps it, and the game generates it again from the seed when someone goes there.
+- Keep rules: `InhabitedTime` above a threshold and the chunks right next to those, the area around the world spawn and the players' last and respawn positions, force-loaded chunks, structure starts referenced by kept chunks, chunks with entities a player cares about or may have placed, protected areas from the config, and chunks that cannot be read.
+- Dry runs that only write a report, and a prune at the next server startup that needs a dry run from the last 7 days.
+- A backup of every file a prune changes, with a `restore.txt` that says how to undo the run, and backup retention.
+- A journal that lets the next run finish an interrupted prune, and a free disk space check before any change.
+- `/chunkpruner schedule`, `cancel`, `status` and `report` on servers, optional automatic runs at startup (dry run unless set to prune), the "Prune unvisited chunks" button on the singleplayer Edit World screen, and a command-line tool for closed worlds.
+- Parallel reading of region files during the scan.
+- `config/chunkpruner.json` for the thresholds and radii, each keep rule, protected areas, dimensions, backups and automatic runs.
+
+### Known limitations
+
+- Only Anvil region files are read. Worlds stored in another format are refused.
+- On the command line, LZ4-compressed chunks need an LZ4 library; without it they are kept and the report warns.
+- No NeoForge build for 1.20.1.
+
+[Unreleased]: https://github.com/Palawizard/chunk-pruner/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Palawizard/chunk-pruner/releases/tag/v0.1.0
