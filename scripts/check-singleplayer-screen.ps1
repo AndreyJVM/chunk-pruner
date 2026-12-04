@@ -9,7 +9,7 @@ param(
     [string]$Loader = 'fabric',
     # A large normal-terrain world of that version (the world folder, with level.dat), whose prune
     # lasts long enough for the progress bar and its text to show. Defaults to the
-    # build/benchmark/world-<version>-<side>/server/world of the smallest side of 8 or more, made by
+    # build/benchmark/world-<version>-<side>/server/world of the smallest side of 16 or more, made by
     # scripts/make-benchmark-world.ps1.
     [string]$LargeWorld,
     [string]$Launcher,
@@ -71,11 +71,11 @@ switch ($Loader) {
 if (-not $LargeWorld) {
     # A larger world only makes the copies longer.
     $LargeWorld = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'build/benchmark') -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match "^world-$([regex]::Escape($Minecraft))-(\d+)$" -and [int]$Matches[1] -ge 8 } |
+        Where-Object { $_.Name -match "^world-$([regex]::Escape($Minecraft))-(\d+)$" -and [int]$Matches[1] -ge 16 } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'server/world/level.dat') } |
         Sort-Object { [int]($_.Name -replace '^.*-', '') } |
         Select-Object -First 1 | ForEach-Object { Join-Path $_.FullName 'server/world' })
-    if (-not $LargeWorld) { throw "No large world for ${Minecraft}: pass -LargeWorld or run scripts/make-benchmark-world.ps1 -Minecraft $Minecraft -Side 8." }
+    if (-not $LargeWorld) { throw "No large world for ${Minecraft}: pass -LargeWorld or run scripts/make-benchmark-world.ps1 -Minecraft $Minecraft -Side 16." }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $LargeWorld 'level.dat'))) { throw "No level.dat in $LargeWorld." }
 
