@@ -64,7 +64,7 @@ On a server, schedule a run and restart:
 | `/chunkpruner status` | Show the pending run and the last result |
 | `/chunkpruner report [run-id]` | Show a report summary |
 
-Commands require permission level 4. Runs can also repeat on their own (`autoPrune` in the config, dry run only unless you set it to `prune`).
+Commands require permission level 4. Runs can also happen at startup every `autoPrune.intervalDays` days (off by default, and a dry run unless `autoPrune.mode` is `prune`).
 
 In singleplayer, use the "Prune unvisited chunks" button on the Edit World screen.
 
