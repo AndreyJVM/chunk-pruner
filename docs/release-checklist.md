@@ -22,7 +22,7 @@ Releases follow the same flow as Pala's Item Clear: the version lives in the rep
 - The `release` job creates the GitHub release, marked as a pre-release, with every JAR (`release/**/*.jar`) and the release notes as its text.
 - The `publish-curseforge` and `publish-modrinth` jobs publish one file per band and loader, each to its store, with `Kir-Antipov/mc-publish@v3`, release type beta. `publish-modrinth` skips a file whose version is already on Modrinth. The version string is `<version>+<compile target>-<loader>`, for example `0.1.0+1.21.1-neoforge`. Each file is listed for the band's `declaredRange` in `versions/version-matrix.json`, the patches that passed the smoke test; a range of more than one patch fails the `bands` job until its jq in `ci.yml` lists the patches.
 - The `finalize-modrinth-metadata` job sets each new Modrinth version's environment (`server_only_client_optional`: required on the server, optional on the client) through the Modrinth v3 API, because mc-publish takes it from each JAR's metadata or leaves it unset, and fails when Modrinth does not have one version per band and loader. It also runs after a failed `publish-modrinth` cell, so the versions already published get their environment.
-- If a job fails, nothing is deleted or uploaded again by hand. Rerun only the failed jobs, and only when the log shows a cause outside the code (network, store outage) and the failed `publish-curseforge` cell did not upload its file: CurseForge refuses a file it already has. Otherwise, stop and look at the store before doing anything. A rerun of `publish-modrinth` skips the files Modrinth already has, then `finalize-modrinth-metadata` runs again.
+- If a job fails, nothing is deleted or uploaded again by hand. Rerun only failed jobs, and only when the log shows a cause outside the code (network, store outage). Before rerunning a failed `publish-curseforge` cell, check on CurseForge that its file is not there: mc-publish uploads again on a rerun, and CurseForge would get a second copy. A rerun of `release` keeps the JARs already attached and adds the missing ones, and a rerun of `publish-modrinth` skips the files Modrinth already has, then `finalize-modrinth-metadata` runs again. Otherwise, stop and look at the store before doing anything.
 
 ## Store setup (once)
 
@@ -34,5 +34,5 @@ Releases follow the same flow as Pala's Item Clear: the version lives in the rep
 
 ## Notes
 
-- CurseForge rejects a file it has already received, even after deletion. A new upload always needs a new version.
+- Never delete a published file to upload it again: a new upload always needs a new version.
 - Each loader gets its own file. CurseForge rejects multi-loader bundles.
