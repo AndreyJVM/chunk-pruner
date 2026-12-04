@@ -1,5 +1,11 @@
 package fr.palawi.chunkpruner.driver;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -7,6 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.storage.LevelStorageSource;
 
 /**
@@ -49,7 +56,26 @@ final class Game {
     }
 
     static void screenshot(Minecraft game, String name) {
-        Screenshot.grab(game.gameDirectory, name, game.gameRenderer.mainRenderTarget(), 1, message -> {});
+        screenshot(game, name, message -> {});
+    }
+
+    /** Calls {@code written} with the game's message once the file is written. */
+    static void screenshot(Minecraft game, String name, Consumer<Component> written) {
+        Screenshot.grab(game.gameDirectory, name, game.gameRenderer.mainRenderTarget(), 1, written);
+    }
+
+    /** The ARGB colours of a screenshot at x, y pairs of interface coordinates. */
+    static int[] pixels(Path png, int guiWidth, int... guiPoints) throws IOException {
+        try (InputStream in = Files.newInputStream(png);
+                NativeImage image = NativeImage.read(in)) {
+            double scale = image.getWidth() / (double) guiWidth;
+            int[] colours = new int[guiPoints.length / 2];
+            for (int i = 0; i < colours.length; i++) {
+                colours[i] =
+                        image.getPixel(Ui.toPixel(guiPoints[2 * i], scale), Ui.toPixel(guiPoints[2 * i + 1], scale));
+            }
+            return colours;
+        }
     }
 
     /** As the Play Selected World button of the world list does. */

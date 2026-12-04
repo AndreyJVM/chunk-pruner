@@ -26,8 +26,8 @@ param(
 #      was before the prune;
 #   2. Progress, a copy of the large world: with the client's backups folder read-only, the world
 #      backup fails and nothing changes; then "I know what I'm doing!" with backup off in the config
-#      prunes without any backup, the progress bar shows during the prune, and the files are those
-#      of a command line prune;
+#      prunes without any backup, the progress bar and its text show during the prune (the driver
+#      finds the bar's pixels in its screenshot), and the files are those of a command line prune;
 #   3. Interrupted, a copy of the committed world whose prune was killed after its first region:
 #      the screen says the world holds an interrupted prune, and a dry run finishes that prune,
 #      leaving the files of an uninterrupted prune and no journal;
@@ -238,7 +238,9 @@ try {
     Send-GoAhead 'go-interrupted'
     if ($skipped -notmatch 'Removed .* unvisited chunks .* No backup was made\.') { throw "The prune without a world backup ended with: $skipped" }
     $bar = Get-FirstLine -Text $skipped -Pattern '^bar: '
-    if ($bar -notmatch '^bar: \d+ of \d+ regions') { throw "The progress bar of the large world's prune was not seen ($bar)." }
+    if ($bar -notmatch '^bar: \d+ of \d+ regions, with its text, drawn in the screenshot') {
+        throw "The progress bar of the large world's prune and its text were not seen ($bar)."
+    }
     Write-Host "  prune without backup: $(Get-FirstLine -Text $skipped -Pattern '^Removed ')"
     Write-Host "  progress $bar"
 

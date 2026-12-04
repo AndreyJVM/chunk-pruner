@@ -1,6 +1,8 @@
 package fr.palawi.chunkpruner.driver;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -129,30 +131,67 @@ final class Ui {
     }
 
     /**
-     * On the game thread: the regions done and to rewrite of the Chunk Pruner screen's run while it
-     * rewrites regions, the moment its progress bar is drawn, else null. The screen keeps its run
-     * private, so it is read by reflection; the mod's own names are never remapped.
+     * On the game thread: the regions done and to rewrite of the Chunk Pruner screen's run while the
+     * screen draws its progress bar (its own {@code ScreenFlow.showsProgress}), else null. The screen
+     * keeps its run and flow private, so they are read by reflection; the mod's own names are never
+     * remapped.
      */
-    static long[] rewriting(Screen screen) {
+    static long[] progress(Screen screen) {
         if (!isPrunerScreen(screen)) {
             return null;
         }
         try {
-            Field field = screen.getClass().getDeclaredField("run");
-            field.setAccessible(true);
-            Object run = field.get(screen);
-            if (run == null || !"RUNNING".equals(String.valueOf(call(run, "state")))) {
+            Object run = field(screen, "run");
+            if (run == null) {
                 return null;
             }
+            Object state = call(run, "state");
+            Object mode = call(run, "mode");
             long total = (Long) call(run, "regionsToRewrite");
-            return total > 0 ? new long[] {(Long) call(run, "regionsDone"), total} : null;
+            Object flow = field(screen, "flow");
+            Method shows = null;
+            for (Method method : flow.getClass().getMethods()) {
+                if (method.getName().equals("showsProgress")) {
+                    shows = method;
+                }
+            }
+            if (shows == null) {
+                throw new NoSuchMethodException("ScreenFlow.showsProgress");
+            }
+            boolean drawn = (Boolean) shows.invoke(flow, state, mode, total);
+            return drawn ? new long[] {(Long) call(run, "regionsDone"), total} : null;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("The Chunk Pruner screen's run cannot be read: " + e, e);
         }
     }
 
+    /** A private int field of the Chunk Pruner screen, such as the size and colour of its bar. */
+    static int intField(Screen screen, String name) {
+        try {
+            return (Integer) field(screen, name);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("The Chunk Pruner screen has no field " + name + ": " + e, e);
+        }
+    }
+
+    private static Object field(Screen screen, String name) throws ReflectiveOperationException {
+        Field field = screen.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(Modifier.isStatic(field.getModifiers()) ? null : screen);
+    }
+
     private static Object call(Object target, String method) throws ReflectiveOperationException {
         return target.getClass().getMethod(method).invoke(target);
+    }
+
+    /** The screenshot pixel in the middle of an interface pixel. */
+    static int toPixel(int gui, double scale) {
+        return (int) ((gui + 0.5) * scale);
+    }
+
+    /** The screenshot file; {@link Game#screenshot} writes it in the client's screenshots folder. */
+    Path screenshotFile(String name) {
+        return game.gameDirectory.toPath().resolve("screenshots").resolve(name);
     }
 
     void screenshot(String name) throws Exception {

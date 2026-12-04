@@ -4,11 +4,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.BackupConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.storage.LevelStorageSource;
 
 /**
@@ -227,41 +230,100 @@ public final class ScreenDriver {
     }
 
     /**
-     * Until the run ends, looks every frame for the progress bar. The screen draws it from the run
-     * itself, so once the run is seen rewriting regions twice 200 ms apart, the frame drawn in
-     * between holds the bar, and the screenshot taken then shows it. Returns what the bar showed, or
-     * null when the run ended before.
+     * Until the run ends, looks every frame for the progress bar and its text. Once the screen has
+     * drawn its bar with at least two pixels filled for 200 ms and has rebuilt its text to the regions
+     * rewritten (it does once a second), the frame the game drew last holds both: the screenshot is
+     * taken in that same game thread task, and the image must show the filled part and the frame of
+     * the bar where the screen draws them. Returns what was seen, or null when the run ended before
+     * the screen drew its bar.
      */
     private String watchProgress(String shot) throws Exception {
         long deadline = System.currentTimeMillis() + Ui.STEP_MILLIS;
         long seenAt = 0;
+        long[] seen = null;
         while (System.currentTimeMillis() < deadline) {
-            long[] first = ui.onGameThread(() -> Ui.rewriting(ui.screen()));
-            if (first == null) {
-                if (seenAt > 0 || !ui.onGameThread(() -> running(ui.screen()))) {
-                    return null;
+            boolean capture = seenAt > 0 && System.currentTimeMillis() - seenAt >= 200;
+            Bar bar = ui.onGameThread(() -> lookAtBar(shot, capture));
+            if (bar == null) {
+                if (seen != null || !ui.onGameThread(() -> running(ui.screen()))) {
+                    return seen == null ? null : seen[0] + " of " + seen[1] + " regions, without its text";
                 }
-            } else if (seenAt == 0) {
-                seenAt = System.currentTimeMillis();
-            } else if (System.currentTimeMillis() - seenAt >= 200) {
-                String seen = ui.onGameThread(() -> {
-                    long[] now = Ui.rewriting(ui.screen());
-                    if (now == null) {
-                        return null;
-                    }
-                    Game.screenshot(ui.game(), shot);
-                    boolean text = Ui.shows(ui.screen(), "chunkpruner.screen.prune_running")
-                            || Ui.shows(ui.screen(), "chunkpruner.screen.resume_running");
-                    return now[0] + " of " + now[1] + " regions" + (text ? ", with its text" : "");
-                });
-                if (seen != null) {
-                    Ui.LOGGER.info("Chunk Pruner screen driver: progress bar at {}", seen);
+            } else if (bar.written() != null) {
+                checkBarDrawn(shot, bar);
+                String result = bar.done() + " of " + bar.total() + " regions, with its text, drawn in the screenshot";
+                Ui.LOGGER.info("Chunk Pruner screen driver: progress bar at {}", result);
+                return result;
+            } else {
+                seen = new long[] {bar.done(), bar.total()};
+                if (seenAt == 0 && bar.filled()) {
+                    seenAt = System.currentTimeMillis();
                 }
-                return seen;
             }
             Thread.sleep(20);
         }
-        throw new IllegalStateException("Timed out watching the progress of the run on " + ui.screen());
+        throw new IllegalStateException("Timed out watching the progress of the run on " + ui.screenText());
+    }
+
+    /**
+     * What the progress bar showed: the regions done and to rewrite, whether two pixels of it are
+     * filled, and, once captured, where the screenshot must show it.
+     */
+    private record Bar(
+            long done,
+            long total,
+            boolean filled,
+            int guiWidth,
+            int[] points,
+            int[] colours,
+            CompletableFuture<Component> written) {}
+
+    /** On the game thread: the bar the screen draws, null if none, captured when asked to and ready. */
+    private Bar lookAtBar(String shot, boolean capture) {
+        Screen screen = ui.screen();
+        long[] progress = Ui.progress(screen);
+        if (progress == null) {
+            return null;
+        }
+        int width = Ui.intField(screen, "BAR_WIDTH");
+        boolean filled = progress[0] * width >= 2 * progress[1];
+        boolean text = Ui.shows(screen, "chunkpruner.screen.prune_running")
+                || Ui.shows(screen, "chunkpruner.screen.resume_running");
+        if (!capture || !text) {
+            return new Bar(progress[0], progress[1], filled, 0, null, null, null);
+        }
+        int left = screen.width / 2 - width / 2;
+        int middle = Ui.intField(screen, "barTop") + Ui.intField(screen, "BAR_HEIGHT") / 2;
+        CompletableFuture<Component> written = new CompletableFuture<>();
+        Game.screenshot(ui.game(), shot, written::complete);
+        return new Bar(
+                progress[0],
+                progress[1],
+                filled,
+                screen.width,
+                new int[] {left + 1, middle, left - 1, middle},
+                new int[] {Ui.intField(screen, "BAR_COLOR"), 0xFF000000},
+                written);
+    }
+
+    private void checkBarDrawn(String shot, Bar bar) throws Exception {
+        bar.written().get(Ui.STEP_MILLIS, TimeUnit.MILLISECONDS);
+        int[] found = Game.pixels(ui.screenshotFile(shot), bar.guiWidth(), bar.points());
+        for (int i = 0; i < found.length; i++) {
+            if (!sameColour(found[i], bar.colours()[i])) {
+                throw new IllegalStateException(String.format(
+                        "The screenshot %s shows %08X at %d, %d of the interface, where the progress bar is %08X",
+                        shot, found[i], bar.points()[2 * i], bar.points()[2 * i + 1], bar.colours()[i]));
+            }
+        }
+    }
+
+    private static boolean sameColour(int a, int b) {
+        for (int shift = 0; shift < 24; shift += 8) {
+            if (Math.abs((a >> shift & 0xFF) - (b >> shift & 0xFF)) > 8) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** On the game thread: whether a run is still going on the Chunk Pruner screen. */

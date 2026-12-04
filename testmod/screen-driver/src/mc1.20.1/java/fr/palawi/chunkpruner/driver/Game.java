@@ -1,13 +1,19 @@
 package fr.palawi.chunkpruner.driver;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.storage.LevelStorageSource;
 
 /** What the driver does differently on 1.20.1. */
@@ -49,7 +55,28 @@ final class Game {
     }
 
     static void screenshot(Minecraft game, String name) {
-        Screenshot.grab(game.gameDirectory, name, game.getMainRenderTarget(), message -> {});
+        screenshot(game, name, message -> {});
+    }
+
+    /** Calls {@code written} with the game's message once the file is written. */
+    static void screenshot(Minecraft game, String name, Consumer<Component> written) {
+        Screenshot.grab(game.gameDirectory, name, game.getMainRenderTarget(), written);
+    }
+
+    /** The ARGB colours of a screenshot at x, y pairs of interface coordinates. */
+    static int[] pixels(Path png, int guiWidth, int... guiPoints) throws IOException {
+        try (InputStream in = Files.newInputStream(png);
+                NativeImage image = NativeImage.read(in)) {
+            double scale = image.getWidth() / (double) guiWidth;
+            int[] colours = new int[guiPoints.length / 2];
+            for (int i = 0; i < colours.length; i++) {
+                int abgr = image.getPixelRGBA(
+                        Ui.toPixel(guiPoints[2 * i], scale), Ui.toPixel(guiPoints[2 * i + 1], scale));
+                // getPixelRGBA returns the bytes in ABGR order.
+                colours[i] = (abgr & 0xFF00FF00) | (abgr & 0xFF) << 16 | (abgr >> 16 & 0xFF);
+            }
+            return colours;
+        }
     }
 
     /** As the Play Selected World button of the world list does. */
