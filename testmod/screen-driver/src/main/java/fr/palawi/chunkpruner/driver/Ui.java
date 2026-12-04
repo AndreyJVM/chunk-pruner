@@ -58,7 +58,8 @@ final class Ui {
         long deadline = System.currentTimeMillis() + STEP_MILLIS;
         while (!onGameThread(done::getAsBoolean)) {
             if (System.currentTimeMillis() > deadline) {
-                throw new IllegalStateException("Timed out waiting for " + what + " on " + screen());
+                throw new IllegalStateException(
+                        "Timed out waiting for " + what + " on " + onGameThread(() -> String.valueOf(screen())));
             }
             Thread.sleep(250);
         }
