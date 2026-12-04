@@ -75,7 +75,7 @@ java -jar chunk-pruner-<minecraft>-<loader>-<version>.jar --world <path-to-world
 java -jar chunk-pruner-<minecraft>-<loader>-<version>.jar --world <path-to-world>
 ```
 
-Use the Java version of the file's Minecraft version (17, 21 or 25). `--config <file>` points to another config file.
+Use the Java version of the file's Minecraft version (17, 21 or 25). Without `--config <file>` the tool uses the default settings, not the server's `config/chunkpruner.json`: pass `--config <server>/config/chunkpruner.json` to keep your protected areas and other settings.
 
 ## Status
 
