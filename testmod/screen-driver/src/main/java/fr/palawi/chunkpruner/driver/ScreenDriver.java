@@ -14,6 +14,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.level.storage.LevelStorageSource;
 
 /**
@@ -86,8 +87,8 @@ public final class ScreenDriver {
             driver.interrupted();
             driver.startup();
             ui.signal("closed", "");
-        } catch (Exception | LinkageError e) {
-            // A LinkageError is how a game API missing on one version or loader shows.
+        } catch (Throwable e) {
+            // The last frame of the driver thread: whatever stopped it, the script gets the cause.
             Ui.LOGGER.error("Chunk Pruner screen driver stopped", e);
             ui.signal("failed", String.valueOf(e));
         } finally {
@@ -347,7 +348,12 @@ public final class ScreenDriver {
     }
 
     private void checkBarDrawn(String shot, Bar bar) throws Exception {
-        bar.written().get(Ui.STEP_MILLIS, TimeUnit.MILLISECONDS);
+        Component message = bar.written().get(Ui.STEP_MILLIS, TimeUnit.MILLISECONDS);
+        if (!(message.getContents() instanceof TranslatableContents translatable)
+                || !translatable.getKey().equals("screenshot.success")) {
+            throw new IllegalStateException(
+                    "The game did not save the screenshot " + shot + ": " + message.getString());
+        }
         int[] found = Game.pixels(ui.screenshotFile(shot), bar.guiWidth(), bar.points());
         for (int i = 0; i < found.length; i++) {
             if (!sameColour(found[i], bar.colours()[i])) {

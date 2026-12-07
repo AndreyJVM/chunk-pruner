@@ -1,5 +1,7 @@
 package fr.palawi.chunkpruner.driver;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -91,9 +93,14 @@ final class Ui {
         return "no button " + key + " on " + screen();
     }
 
+    /** Whether the screen's button with that key is active; a missing button is an error, not inactive. */
     static boolean active(Screen screen, String key) {
-        return widgets(screen).stream()
-                .anyMatch(widget -> widget instanceof AbstractButton && widget.active && key.equals(keyOf(widget)));
+        for (AbstractWidget widget : widgets(screen)) {
+            if (widget instanceof AbstractButton && key.equals(keyOf(widget))) {
+                return widget.active;
+            }
+        }
+        throw new IllegalStateException("No button " + key + " on " + screen);
     }
 
     static boolean shows(Screen screen, String key) {
@@ -216,13 +223,21 @@ final class Ui {
         signal(signals, name, text);
     }
 
+    /**
+     * Writes a signal for the script. A step signal that cannot be written stops the driver, which
+     * then reports why in the failed signal; only a failed signal that cannot be written is logged
+     * and left, since nothing else can tell the script.
+     */
     static void signal(Path signals, String name, String text) {
         try {
             Files.createDirectories(signals);
             Path temp = signals.resolve(name + ".tmp");
             Files.writeString(temp, text, StandardCharsets.UTF_8);
             Files.move(temp, signals.resolve(name));
-        } catch (Exception e) {
+        } catch (IOException e) {
+            if (!name.equals("failed")) {
+                throw new UncheckedIOException("Could not write the signal " + name, e);
+            }
             LOGGER.error("Chunk Pruner screen driver could not write the signal {}", name, e);
         }
     }
