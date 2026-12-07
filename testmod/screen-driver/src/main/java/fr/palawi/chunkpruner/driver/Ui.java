@@ -213,6 +213,10 @@ final class Ui {
     }
 
     void signal(String name, String text) {
+        signal(signals, name, text);
+    }
+
+    static void signal(Path signals, String name, String text) {
         try {
             Files.createDirectories(signals);
             Path temp = signals.resolve(name + ".tmp");

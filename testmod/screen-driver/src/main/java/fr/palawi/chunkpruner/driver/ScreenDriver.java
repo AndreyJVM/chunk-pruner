@@ -70,6 +70,8 @@ public final class ScreenDriver {
             try {
                 Thread.sleep(100);
             } catch (InterruptedException e) {
+                Ui.LOGGER.error("Chunk Pruner screen driver interrupted before the game started", e);
+                Ui.signal(signals, "failed", "interrupted before the game started");
                 return;
             }
         }
@@ -84,7 +86,8 @@ public final class ScreenDriver {
             driver.interrupted();
             driver.startup();
             ui.signal("closed", "");
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
+            // A LinkageError is how a game API missing on one version or loader shows.
             Ui.LOGGER.error("Chunk Pruner screen driver stopped", e);
             ui.signal("failed", String.valueOf(e));
         } finally {
