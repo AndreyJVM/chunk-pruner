@@ -68,10 +68,12 @@ class FixturePruneToolTest {
         pruneReference(name);
         Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
         Set<String> keptFiles = new HashSet<>();
-        ReferenceWorld.read(reference).chunks("region", true).forEach(c -> keptFiles.add(c.file()));
-        Chunk removed = null;
         Set<Long> keptKeys = new HashSet<>();
-        ReferenceWorld.read(reference).chunks("region", true).forEach(c -> keptKeys.add(c.key()));
+        for (Chunk c : ReferenceWorld.read(reference).chunks("region", true)) {
+            keptFiles.add(c.file());
+            keptKeys.add(c.key());
+        }
+        Chunk removed = null;
         for (Chunk c : ReferenceWorld.read(source).chunks("region", true)) {
             if (!keptKeys.contains(c.key()) && keptFiles.contains(c.file())) {
                 removed = c;
