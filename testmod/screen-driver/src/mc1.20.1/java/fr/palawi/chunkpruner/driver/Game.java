@@ -54,10 +54,6 @@ final class Game {
         button.onPress();
     }
 
-    static void screenshot(Minecraft game, String name) {
-        screenshot(game, name, message -> {});
-    }
-
     /** Calls {@code written} with the game's message once the file is written. */
     static void screenshot(Minecraft game, String name, Consumer<Component> written) {
         Screenshot.grab(game.gameDirectory, name, game.getMainRenderTarget(), written);

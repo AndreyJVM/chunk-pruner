@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -19,6 +20,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.MultiLineTextWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -212,11 +214,23 @@ final class Ui {
         return game.gameDirectory.toPath().resolve("screenshots").resolve(name);
     }
 
+    /** Takes a screenshot and waits for the game to say it saved it. */
     void screenshot(String name) throws Exception {
+        CompletableFuture<Component> written = new CompletableFuture<>();
         onGameThread(() -> {
-            Game.screenshot(game, name);
+            Game.screenshot(game, name, written::complete);
             return null;
         });
+        requireSaved(name, written.get(STEP_MILLIS, TimeUnit.MILLISECONDS));
+    }
+
+    /** Throws with the game's message unless it says the screenshot was saved. */
+    static void requireSaved(String name, Component message) {
+        if (!(message.getContents() instanceof TranslatableContents translatable)
+                || !translatable.getKey().equals("screenshot.success")) {
+            throw new IllegalStateException(
+                    "The game did not save the screenshot " + name + ": " + message.getString());
+        }
     }
 
     void signal(String name, String text) {
