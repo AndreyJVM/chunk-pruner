@@ -290,7 +290,11 @@ $logLines = @($clientLog -split "`r?`n")
 # Without the lines of the six runs, the log was not read and holds no proof of anything.
 $runs = @($logLines | Where-Object { $_ -match 'Chunk Pruner: .* Report: ' })
 if ($runs.Count -ne 6) { throw "The client log has $($runs.Count) Chunk Pruner run lines, not 6 (two on ScreenTest and Progress, one on Interrupted and Startup)." }
-$modErrors = @($logLines | Where-Object { $_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner' })
+# An error the game or the loader logs names the mod only in the frames of its stack trace.
+$modErrors = @($logLines | Where-Object {
+        ($_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner') -or
+        $_ -match '^\s+at \S*fr\.palawi\.chunkpruner\.(?!driver\.)'
+    })
 if ($modErrors.Count -gt 0) { throw "The real client logged Chunk Pruner errors:`n$($modErrors -join "`n")" }
 
 Compare-Hashes -Expected $referenceHashes -Actual (Get-StorageHashes -World $world) -What 'the screen prune against the command line prune'
