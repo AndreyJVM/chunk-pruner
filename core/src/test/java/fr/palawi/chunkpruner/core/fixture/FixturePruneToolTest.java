@@ -37,7 +37,7 @@ class FixturePruneToolTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1.21.1", "26.3"})
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
     void aWorldPrunedLikeTheReferencePasses(String name) throws Exception {
         pruneReference(name);
         Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
@@ -45,7 +45,7 @@ class FixturePruneToolTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1.21.1", "26.3"})
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
     void anUnprunedWorldFails(String name) throws Exception {
         pruneReference(name);
         Path world = FixtureWorlds.copy(source, temp.resolve("world"));
@@ -53,7 +53,7 @@ class FixturePruneToolTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1.21.1", "26.3"})
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
     void aWorldMissingAKeptRegionFails(String name) throws Exception {
         pruneReference(name);
         Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
@@ -63,7 +63,7 @@ class FixturePruneToolTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1.21.1", "26.3"})
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
     void prunedChunksTheGameSavedAgainAreCountedNotFailed(String name) throws Exception {
         pruneReference(name);
         Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
@@ -84,21 +84,52 @@ class FixturePruneToolTest {
         // The game saving the region again: the source file, every entry with a later save time.
         Path file = regionFile(world, removed.file());
         Files.copy(regionFile(source, removed.file()), file, StandardCopyOption.REPLACE_EXISTING);
-        int now = (int) (System.currentTimeMillis() / 1000);
-        try (RandomAccessFile region = new RandomAccessFile(file.toFile(), "rw")) {
-            for (int i = 0; i < 1024; i++) {
-                region.seek(i * 4L);
-                if (region.readInt() != 0) {
-                    region.seek(4096 + i * 4L);
-                    region.writeInt(now);
-                }
-            }
-        }
+        saveAgain(file);
         assertEquals(0, FixturePruneTool.startupPruned(source, reference, world));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1.21.1", "26.3"})
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
+    void aKeptChunkChangedWithoutANewSaveTimeFails(String name) throws Exception {
+        pruneReference(name);
+        Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
+        Chunk kept = keptChunkWithPadding(world);
+        int length = (kept.sectors()[0] & 0xFF) << 24
+                | (kept.sectors()[1] & 0xFF) << 16
+                | (kept.sectors()[2] & 0xFF) << 8
+                | kept.sectors()[3] & 0xFF;
+        // A byte after the chunk data, in the padding of its last sector: still readable, not equal.
+        writeByte(regionFile(world, kept.file()), kept.sectorOffset() * 4096L + 4 + length, 0x5A);
+        assertEquals(1, FixturePruneTool.startupPruned(source, reference, world));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
+    void anUnreadableKeptChunkFails(String name) throws Exception {
+        pruneReference(name);
+        Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
+        Chunk kept = ReferenceWorld.read(world).chunks("region", true).get(0);
+        Path file = regionFile(world, kept.file());
+        try (RandomAccessFile region = new RandomAccessFile(file.toFile(), "rw")) {
+            region.seek(kept.sectorOffset() * 4096L);
+            region.writeInt(0);
+        }
+        assertEquals(1, FixturePruneTool.startupPruned(source, reference, world));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
+    void aWorldWhereEveryRemovedChunkWasSavedAgainFails(String name) throws Exception {
+        pruneReference(name);
+        Path world = FixtureWorlds.copy(source, temp.resolve("world"));
+        for (Path file : ReferenceWorld.read(world).files("region")) {
+            saveAgain(file);
+        }
+        assertEquals(1, FixturePruneTool.startupPruned(source, reference, world));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
     void interruptLeavesAJournalAndARewrittenRegion(String name) throws Exception {
         Path original = FixtureWorlds.committed(name);
         Path world = FixtureWorlds.copy(original, temp.resolve("world"));
@@ -109,6 +140,40 @@ class FixturePruneToolTest {
         assertTrue(
                 before.keySet().stream().anyMatch(path -> !Objects.equals(before.get(path), after.get(path))),
                 "the killed prune rewrote or removed at least one file of the world");
+    }
+
+    /** Gives every chunk of the region file a save time later than the fixture's, as the game would. */
+    private static void saveAgain(Path file) throws Exception {
+        int now = (int) (System.currentTimeMillis() / 1000);
+        try (RandomAccessFile region = new RandomAccessFile(file.toFile(), "rw")) {
+            for (int i = 0; i < 1024; i++) {
+                region.seek(i * 4L);
+                if (region.readInt() != 0) {
+                    region.seek(4096 + i * 4L);
+                    region.writeInt(now);
+                }
+            }
+        }
+    }
+
+    private static Chunk keptChunkWithPadding(Path world) throws Exception {
+        for (Chunk c : ReferenceWorld.read(world).chunks("region", true)) {
+            int length = (c.sectors()[0] & 0xFF) << 24
+                    | (c.sectors()[1] & 0xFF) << 16
+                    | (c.sectors()[2] & 0xFF) << 8
+                    | c.sectors()[3] & 0xFF;
+            if (c.readable() && !c.external() && 4 + length < c.sectors().length) {
+                return c;
+            }
+        }
+        throw new IllegalStateException("no kept chunk with padding after its data");
+    }
+
+    private static void writeByte(Path file, long position, int value) throws Exception {
+        try (RandomAccessFile region = new RandomAccessFile(file.toFile(), "rw")) {
+            region.seek(position);
+            region.write(value);
+        }
     }
 
     private static Path regionFile(Path world, String file) throws Exception {
