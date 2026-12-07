@@ -1,0 +1,12 @@
+modLoader = "javafml"
+loaderVersion = "${loader_version_range}"
+license = "MIT"
+
+[[mods]]
+modId = "chunkpruner_screen_driver"
+version = "0.0.0"
+displayName = "Chunk Pruner screen driver"
+description = '''
+Test tool: presses the Chunk Pruner buttons in the real client. Never published.
+'''
+displayTest = "IGNORE_ALL_VERSION"

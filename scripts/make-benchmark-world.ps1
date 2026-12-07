@@ -23,7 +23,8 @@ param(
 # its 1024 chunks, and the generation around them leaves partly generated regions at the edge. The
 # world is <OutputRoot>/server/world and is never committed; a run started again keeps it and
 # skips the regions of the batches it finished (<OutputRoot>/done-regions.txt). Once the server has
-# stopped, the script checks that every region of the square holds its 1024 chunks. Written for
+# stopped, the script checks that every region of the square holds its 1024 chunks and only then
+# writes <OutputRoot>/complete.txt, which check-singleplayer-screen.ps1 requires. Written for
 # Windows PowerShell 5.1 and PowerShell 7; run so far with PowerShell 7 on Linux.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -32,21 +33,28 @@ param(
 $settings = Get-FixtureVersion $Minecraft
 $javaExe = Get-JavaExe -Version $settings.Java
 if (-not $OutputRoot) { $OutputRoot = Join-Path $ProjectRoot "build/benchmark/world-$Minecraft-$Side" }
+# Only a run that checks every region writes it again at the end.
+$complete = Join-Path $OutputRoot 'complete.txt'
+if (Test-Path -LiteralPath $complete) { Remove-Item -LiteralPath $complete }
 $serverDir = Join-Path $OutputRoot 'server'
 $serverJar = Install-VanillaServer -Minecraft $Minecraft -CacheRoot (Join-Path $ProjectRoot 'build/fixtures/servers')
 # A world left by an earlier, interrupted run is kept: its full regions are skipped below.
 New-Item -ItemType Directory -Path $serverDir -Force | Out-Null
 $password = [Guid]::NewGuid().ToString('N')
+# With no player, servers from 1.21.2 on pause after 60 s by default and stop generating the
+# force loaded chunks; older servers ignore the key.
 Write-VanillaServerConfig -ServerDir $serverDir -Properties @(
     'online-mode=false', 'white-list=false', "server-port=$ServerPort", 'enable-rcon=true', "rcon.port=$RconPort",
     "rcon.password=$password", "level-seed=$Seed", 'level-name=world', 'max-tick-time=-1', 'view-distance=4',
-    'simulation-distance=4', 'spawn-protection=0')
+    'simulation-distance=4', 'spawn-protection=0', 'pause-when-empty-seconds=0')
 # The log of an earlier run would show its 'Done' line before this server starts.
 Remove-Item -LiteralPath (Join-Path $serverDir 'logs/latest.log') -ErrorAction SilentlyContinue
 
 function Test-RegionFull([int]$Rx, [int]$Rz) {
     # The region file on disk holds its 1024 chunks.
-    $file = Join-Path $serverDir "world/region/r.$Rx.$Rz.mca"
+    # 26.3 keeps the overworld under dimensions/, like the other dimensions.
+    $folder = if (Test-Path -LiteralPath (Join-Path $serverDir 'world/dimensions')) { 'world/dimensions/minecraft/overworld/region' } else { 'world/region' }
+    $file = Join-Path $serverDir "$folder/r.$Rx.$Rz.mca"
     if (-not (Test-Path -LiteralPath $file)) { return $false }
     $stream = [System.IO.File]::OpenRead($file)
     try {
@@ -142,5 +150,6 @@ $missing = @(for ($rz = -$half; $rz -lt $Side - $half; $rz++) {
     for ($rx = -$half; $rx -lt $Side - $half; $rx++) { if (-not (Test-RegionFull $rx $rz)) { "r.$rx.$rz.mca" } }
 })
 if ($missing.Count -gt 0) { throw "These regions do not hold their 1024 chunks: $($missing -join ', ')" }
+Set-Content -LiteralPath $complete -Value "Minecraft $Minecraft, side $Side, seed ${Seed}: all $($Side * $Side) regions of the square are full." -Encoding ascii
 $minutes = ((Get-Date) - $started).TotalMinutes
 Write-Host ("Generated {0} regions in {1:N1} min; all {2} regions of the square are full. World: {3}" -f $all.Count, $minutes, ($Side * $Side), (Join-Path $serverDir 'world')) -ForegroundColor Green

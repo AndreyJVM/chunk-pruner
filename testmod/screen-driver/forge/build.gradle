@@ -1,0 +1,24 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+}
+
+// The Forge build of the screen driver on 1.20.1 and 1.21.1 (ForgeGradle 6), built with that
+// Forge band's Gradle wrapper: -Pminecraft=1.20.1 or 1.21.1.
+ext.driverLoader = 'forge'
+apply from: '../driver.gradle'
+
+minecraft {
+    mappings channel: 'official', version: mcVersion
+    // Forge 47 runs with SRG names, so its JAR is renamed; Forge 52 runs with the Mojang names.
+    reobf = mcVersion == '1.20.1'
+}
+
+repositories {
+    maven { url = 'https://maven.minecraftforge.net/' }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${mcVersion}-${band.forge_version}"
+}

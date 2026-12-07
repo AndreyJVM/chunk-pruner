@@ -1,0 +1,17 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+// The NeoForge build of the screen driver (ModDevGradle), built with that NeoForge band's Gradle
+// wrapper: -Pminecraft=1.21.1 or 26.3.
+ext.driverLoader = 'neoforge'
+apply from: '../driver.gradle'
+
+repositories {
+    mavenCentral()
+}
+
+neoForge {
+    version = band.neo_version
+}

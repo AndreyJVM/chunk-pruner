@@ -1,0 +1,23 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.40'
+}
+
+// The Forge build of the screen driver on 26.3 (ForgeGradle 7), built with the 26.3 Forge band's
+// Gradle wrapper and -Pminecraft=26.3.
+ext.driverLoader = 'forge'
+apply from: '../driver.gradle'
+
+// The project property -Pminecraft hides the extension of the same name.
+def forgeGradle = extensions.getByName('minecraft')
+
+repositories {
+    forgeGradle.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation forgeGradle.dependency("net.minecraftforge:forge:${mcVersion}-${band.forge_version}")
+}

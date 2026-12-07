@@ -36,6 +36,13 @@ if (-not $SkipCore) {
     } catch {
         Add-Result -Band 'versions' -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
     }
+    # The test tools under testmod/ are checked the same way.
+    try {
+        Invoke-Gradle -ProjectDirectory (Join-Path $ProjectRoot $core.path) -GradleJava $core.gradleJava -Arguments @('-p', (Join-Path $ProjectRoot 'testmod'), 'spotlessCheck')
+        Add-Result -Band 'testmod' -Loader '-' -Status 'PASS' -Detail 'formatting'
+    } catch {
+        Add-Result -Band 'testmod' -Loader '-' -Status 'FAIL' -Detail $_.Exception.Message
+    }
 }
 
 foreach ($band in (Get-VersionMatrix).bands) {

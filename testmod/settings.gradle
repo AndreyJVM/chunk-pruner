@@ -1,0 +1,3 @@
+// Formatting check of the test tools (screen driver, join bot), run with the core's wrapper:
+// core/gradlew -p ../testmod spotlessCheck from core/.
+rootProject.name = 'chunk-pruner-testmod'
