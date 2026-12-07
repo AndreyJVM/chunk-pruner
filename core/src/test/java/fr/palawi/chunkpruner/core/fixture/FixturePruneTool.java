@@ -12,8 +12,10 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -30,6 +32,11 @@ import java.util.Set;
  *       for {@code scripts/check-singleplayer-screen.ps1}.
  *   <li>{@code absent <world> <x> <z>} and {@code generated <world> <x> <z>}: exit 0 when the
  *       overworld chunk is absent, or present and fully generated, as the test reader sees it.
+ *   <li>{@code startup-pruned <source> <reference> <world>}: exit 0 when the overworld chunks that
+ *       the prune of {@code reference}, a copy of {@code source}, removed are gone from {@code world}
+ *       too, a copy of {@code source} pruned at startup and then opened by the game. A chunk the
+ *       game saved again after it loaded or generated it proves nothing either way and is only
+ *       counted; one still holding the save time it had in {@code source} was never pruned.
  * </ul>
  */
 public final class FixturePruneTool {
@@ -39,7 +46,7 @@ public final class FixturePruneTool {
         if (args.length < 2) {
             System.err.println(
                     "usage: prune <world> | prune-interrupted <world> | interrupt <world> | absent <world> <x> <z>"
-                            + " | generated <world> <x> <z>");
+                            + " | generated <world> <x> <z> | startup-pruned <source> <reference> <world>");
             System.exit(2);
         }
         Path world = Path.of(args[1]);
@@ -48,6 +55,7 @@ public final class FixturePruneTool {
             case "prune-interrupted" -> System.exit(prune(world, true));
             case "interrupt" -> System.exit(interrupt(world));
             case "absent" -> System.exit(find(world, args) == null ? 0 : 1);
+            case "startup-pruned" -> System.exit(startupPruned(world, Path.of(args[2]), Path.of(args[3])));
             case "generated" -> {
                 Chunk chunk = find(world, args);
                 boolean ok = chunk != null
@@ -142,6 +150,43 @@ public final class FixturePruneTool {
             System.out.println("killed the prune process after its first region");
         }
         return paused;
+    }
+
+    private static int startupPruned(Path source, Path reference, Path world) throws Exception {
+        List<Chunk> sourceChunks = ReferenceWorld.read(source).chunks("region", true);
+        int sourceSaved = 0;
+        for (Chunk c : sourceChunks) {
+            sourceSaved = Math.max(sourceSaved, c.timestamp());
+        }
+        Set<Long> kept = new HashSet<>();
+        for (Chunk c : ReferenceWorld.read(reference).chunks("region", true)) {
+            kept.add(c.key());
+        }
+        Map<Long, Chunk> opened = new HashMap<>();
+        for (Chunk c : ReferenceWorld.read(world).chunks("region", true)) {
+            opened.put(c.key(), c);
+        }
+        int pruned = 0;
+        int absent = 0;
+        int savedAgain = 0;
+        for (Chunk c : sourceChunks) {
+            if (kept.contains(c.key())) {
+                continue;
+            }
+            pruned++;
+            Chunk now = opened.get(c.key());
+            if (now == null) {
+                absent++;
+            } else if (now.timestamp() > sourceSaved) {
+                savedAgain++;
+            } else {
+                System.err.println("chunk " + c.x() + " " + c.z() + " was pruned by the reference but not at startup");
+                return 1;
+            }
+        }
+        System.out.println(absent + " of " + pruned + " chunks pruned by the reference are absent, " + savedAgain
+                + " saved again by the game");
+        return absent > 0 ? 0 : 1;
     }
 
     private static Chunk find(Path world, String[] args) throws Exception {

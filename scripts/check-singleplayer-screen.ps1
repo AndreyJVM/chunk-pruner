@@ -335,7 +335,12 @@ if ($serverStart -lt 0 -or $e1Start -le $serverStart -or $e1Done -le $e1Start -o
 $e1Summary = ($logLines[$e1Done] -replace '^.*Chunk Pruner: ', '') -replace ' Report: .*$', ''
 if ($e1Summary -ne $referenceSummary) { throw "The startup prune says '$e1Summary', the command line prune '$referenceSummary'." }
 if (-not (Test-Path -LiteralPath (Join-Path $startupWorld 'chunkpruner/auto-prune.json'))) { throw 'The startup prune did not record its auto-prune run.' }
-$results += "integrated server startup: auto-prune prunes the Startup world before its levels load, as the command line does ($e1Summary)"
+# The game rewrites the chunks it loads, so the files cannot match the reference by hash.
+$gone = Invoke-NativeCapture -FilePath $javaExe -Arguments @('-cp', $classpath, 'fr.palawi.chunkpruner.core.fixture.FixturePruneTool', 'startup-pruned', $source, $reference, $startupWorld)
+if ($gone.Code -ne 0) { throw "The Startup world still holds chunks the command line prune removed: $($gone.Output)" }
+$restoreFiles = @(Get-ChildItem -LiteralPath (Join-Path $startupWorld 'chunkpruner/backups') -Recurse -Filter 'restore.txt' -File -ErrorAction SilentlyContinue)
+if ($restoreFiles.Count -ne 1) { throw "The startup prune left $($restoreFiles.Count) backups with a restore.txt, not 1." }
+$results += "integrated server startup: auto-prune prunes the Startup world before its levels load, as the command line does ($e1Summary), with its backup; $($gone.Output.Trim())"
 
 $screenshots = Join-Path $gameDir 'screenshots'
 foreach ($shot in 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-run', 'backup-failed', 'backup-prompt-no-backup',
