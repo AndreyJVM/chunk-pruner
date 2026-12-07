@@ -347,6 +347,12 @@ foreach ($shot in 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-
     'progress-large', 'no-backup', 'interrupted', 'resumed', 'startup-world') {
     if (-not (Test-Path -LiteralPath (Join-Path $screenshots "chunkpruner-$shot.png") -PathType Leaf)) { throw "The screen driver took no screenshot chunkpruner-$shot.png." }
 }
-Write-Host "Screenshots: $screenshots"
+# The next run on this version and loader starts by deleting its work folder: the proof of a
+# passed run is kept apart, with the screenshots of each screen state and the checks.
+$proof = Join-Path $ProjectRoot ("build/singleplayer-screen-proof/{0}-{1}-{2}" -f $Minecraft, $Loader, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $proof -Force | Out-Null
+Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $proof
+Set-Content -LiteralPath (Join-Path $proof 'checks.txt') -Value (@("Singleplayer screen checks on $Minecraft $Loader ($version), JAR $(Split-Path -Leaf $Jar):") + $results) -Encoding utf8
+Write-Host "Screenshots: $proof"
 Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
