@@ -199,6 +199,8 @@ Set-Content -LiteralPath $noBackupConfig -Value '{ "backup": false }' -Encoding 
 $cli = Invoke-Cli -Arguments @('--world', $largeReference, '--config', $noBackupConfig)
 if ($cli.Code -ne 0) { throw "The command line prune of the large reference copy failed: $($cli.Output)" }
 $largeReferenceHashes = Get-StorageHashes -World $largeReference
+# A copy of the large world takes gigabytes; its hashes are all the checks need.
+Remove-Item -LiteralPath $largeReference -Recurse -Force
 
 $interrupted = Join-Path $saves 'Interrupted'
 Copy-World -From $source -To $interrupted
@@ -316,6 +318,7 @@ Compare-Hashes -Expected $largeReferenceHashes -Actual (Get-StorageHashes -World
 foreach ($left in 'chunkpruner/journal.json', 'chunkpruner/backups') {
     if (Test-Path -LiteralPath (Join-Path $large $left)) { throw "The prune without a world backup left $left." }
 }
+Remove-Item -LiteralPath $large -Recurse -Force
 $results += "I know what I'm doing: no world backup and no backup of its own, the files of a command line prune, and the progress $bar"
 
 Compare-Hashes -Expected $referenceHashes -Actual (Get-StorageHashes -World $interrupted) -What 'the finished interrupted prune against the command line prune'
