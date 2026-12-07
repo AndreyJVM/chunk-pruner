@@ -40,6 +40,7 @@ param(
 # build/singleplayer-screen/<version>-<loader>/. Works on Windows PowerShell 5.1 and on PowerShell 7;
 # checked so far on Linux with Hyprland.
 
+$transcribing = $false
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'vanilla-server.ps1')
 . (Join-Path $PSScriptRoot 'real-client.ps1')
@@ -115,7 +116,9 @@ New-Item -ItemType Directory -Path $mods, $saves, $backupsDir -Force | Out-Null
 # The script log is part of the proof; the trap closes it when a check fails, then lets the error go.
 $scriptLog = Join-Path $work 'script.log'
 Start-Transcript -LiteralPath $scriptLog | Out-Null
-trap { Stop-Transcript | Out-Null; break }
+$transcribing = $true
+# A trap covers the whole script, also the checks above that fail before the transcript starts.
+trap { if ($transcribing) { Stop-Transcript | Out-Null }; break }
 
 # The driver is built with the band's Gradle wrapper, against the band's Minecraft and loader.
 $driverDir = Join-Path $ProjectRoot 'testmod/screen-driver'
@@ -300,9 +303,10 @@ if ($runs.Count -ne 6) { throw "The client log has $($runs.Count) Chunk Pruner r
 # An error the game or the loader logs names the mod only in the frames of its stack trace.
 $modErrors = @($logLines | Where-Object {
         ($_ -match '/ERROR\]' -and $_ -match 'Chunk Pruner|chunkpruner') -or
-        $_ -match '^\s+at \S*fr\.palawi\.chunkpruner\.(?!driver\.)'
+        $_ -match '^\s+at \S*fr\.palawi\.chunkpruner\.(?!driver\.)' -or
+        $_ -match "Couldn't load chunk|invalid sector|is truncated|stream is missing|invalid chunk stream|wrong location"
     })
-if ($modErrors.Count -gt 0) { throw "The real client logged Chunk Pruner errors:`n$($modErrors -join "`n")" }
+if ($modErrors.Count -gt 0) { throw "The real client logged Chunk Pruner or chunk read errors:`n$($modErrors -join "`n")" }
 
 Compare-Hashes -Expected $referenceHashes -Actual (Get-StorageHashes -World $world) -What 'the screen prune against the command line prune'
 if (Test-Path -LiteralPath (Join-Path $world 'chunkpruner/journal.json')) { throw 'The prune on the screen left its journal.' }
@@ -352,7 +356,7 @@ if ($e1Summary -ne $referenceSummary) { throw "The startup prune says '$e1Summar
 if (-not (Test-Path -LiteralPath (Join-Path $startupWorld 'chunkpruner/auto-prune.json'))) { throw 'The startup prune did not record its auto-prune run.' }
 # The game rewrites the chunks it loads, so the files cannot match the reference by hash.
 $gone = Invoke-NativeCapture -FilePath $javaExe -Arguments @('-cp', $classpath, 'fr.palawi.chunkpruner.core.fixture.FixturePruneTool', 'startup-pruned', $source, $reference, $startupWorld)
-if ($gone.Code -ne 0) { throw "The Startup world still holds chunks the command line prune removed: $($gone.Output)" }
+if ($gone.Code -ne 0) { throw "The region files of the Startup world do not show the startup prune: $($gone.Output)" }
 $restoreFiles = @(Get-ChildItem -LiteralPath (Join-Path $startupWorld 'chunkpruner/backups') -Recurse -Filter 'restore.txt' -File -ErrorAction SilentlyContinue)
 if ($restoreFiles.Count -ne 1) { throw "The startup prune left $($restoreFiles.Count) backups with a restore.txt, not 1." }
 $results += "integrated server startup: auto-prune prunes the Startup world before its levels load, as the command line does ($e1Summary), with its backup; $($gone.Output.Trim())"
@@ -367,7 +371,16 @@ foreach ($shot in 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-
 $proof = Join-Path $ProjectRoot ("build/singleplayer-screen-proof/{0}-{1}-{2}" -f $Minecraft, $Loader, (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $proof
-Set-Content -LiteralPath (Join-Path $proof 'checks.txt') -Value (@("Singleplayer screen checks on $Minecraft $Loader ($version), JAR $(Split-Path -Leaf $Jar):") + $results) -Encoding utf8
+# A JAR keeps its name from one build to the next: the proof says which file and which code it checked.
+$jarHash = (Get-FileHash -LiteralPath $Jar -Algorithm SHA256).Hash.ToLowerInvariant()
+$commit = (& git -C $ProjectRoot rev-parse HEAD).Trim()
+$changed = @(& git -C $ProjectRoot status --porcelain).Count
+$header = @(
+    "Singleplayer screen checks on $Minecraft $Loader ($version)",
+    "JAR $(Split-Path -Leaf $Jar), SHA-256 $jarHash, last written $((Get-Item -LiteralPath $Jar).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))",
+    "Commit $commit, $changed changed or untracked files in the worktree"
+)
+Set-Content -LiteralPath (Join-Path $proof 'checks.txt') -Value ($header + $results) -Encoding utf8
 Set-Content -LiteralPath (Join-Path $proof 'client.log') -Value $clientLog -Encoding utf8
 Write-Host "Proof: $proof"
 Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
