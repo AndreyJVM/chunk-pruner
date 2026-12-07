@@ -41,6 +41,7 @@ param(
 # checked so far on Linux with Hyprland.
 
 $transcribing = $false
+$partial = $null
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'vanilla-server.ps1')
 . (Join-Path $PSScriptRoot 'real-client.ps1')
@@ -119,11 +120,16 @@ Start-Transcript -LiteralPath $scriptLog | Out-Null
 $transcribing = $true
 # A trap covers the whole script, also the checks above that fail before the transcript starts.
 trap {
+    $reason = ($_ | Out-String) + $_.ScriptStackTrace
     if ($transcribing) {
         # The reason goes in the log before it closes: the console alone loses it.
-        Write-Host ($_ | Out-String)
-        Write-Host $_.ScriptStackTrace
+        Write-Host $reason
         Stop-Transcript | Out-Null
+    }
+    # A run that fails while it writes its proof says why in the folder it leaves.
+    if ($partial -and (Test-Path -LiteralPath $partial)) {
+        Copy-Item -LiteralPath $scriptLog -Destination $partial -Force -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath (Join-Path $partial 'failed.txt') -Value $reason -Encoding utf8 -ErrorAction SilentlyContinue
     }
     break
 }
@@ -165,9 +171,11 @@ function Write-ClientConfig {
 }
 
 function Get-ClientTail {
-    param([hashtable]$Client)
-    $log = Get-RealClientLog -Client $Client
-    $text = if ($log) { "End of its log:`n" + (($log -split "`r?`n" | Select-Object -Last 15) -join "`n") } else { 'Its log is empty or unreadable.' }
+    $latest = Join-Path $gameDir 'logs/latest.log'
+    $text = if (-not (Test-Path -LiteralPath $latest)) { 'It wrote no logs/latest.log.' } else {
+        try { "End of its log:`n" + ((Get-Content -LiteralPath $latest -Tail 15 -ErrorAction Stop) -join "`n") }
+        catch { "Its log could not be read: $($_.Exception.Message)" }
+    }
     # A JVM crash or a game that dies before its first log line leaves the cause in the launcher's output only.
     $tail = foreach ($name in 'launcher.out.log', 'launcher.err.log') {
         $file = Join-Path $gameDir $name
@@ -196,11 +204,11 @@ function Wait-Signal {
             Assert-DriverRunning -Name $Name
             $crash = Get-ChildItem -LiteralPath (Join-Path $gameDir 'crash-reports') -File -ErrorAction SilentlyContinue | Select-Object -First 1
             $crashText = if ($crash) { "crash report $($crash.Name)" } else { 'no crash report' }
-            throw "The real client stopped before '$Name' ($crashText). $(Get-ClientTail -Client $Client)"
+            throw "The real client stopped before '$Name' ($crashText). $(Get-ClientTail)"
         }
         Start-Sleep -Milliseconds 500
     }
-    throw "The screen driver did not reach '$Name' within $Seconds s. $(Get-ClientTail -Client $Client)"
+    throw "The screen driver did not reach '$Name' within $Seconds s. $(Get-ClientTail)"
 }
 
 function Send-GoAhead {
@@ -394,8 +402,9 @@ if ($restoreFiles.Count -ne 1) { throw "The startup prune left $($restoreFiles.C
 $results += "integrated server startup: auto-prune prunes the Startup world before its levels load, as the command line does ($e1Summary), with its backup; $($gone.Output.Trim())"
 
 $screenshots = Join-Path $gameDir 'screenshots'
-foreach ($shot in 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-run', 'backup-failed', 'backup-prompt-no-backup',
-    'progress-large', 'no-backup', 'interrupted', 'resumed', 'startup-world') {
+$shots = 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-run', 'backup-failed', 'backup-prompt-no-backup',
+    'progress-large', 'no-backup', 'interrupted', 'resumed', 'startup-world'
+foreach ($shot in $shots) {
     if (-not (Test-Path -LiteralPath (Join-Path $screenshots "chunkpruner-$shot.png") -PathType Leaf)) { throw "The screen driver took no screenshot chunkpruner-$shot.png." }
 }
 # The next run on this version and loader starts by deleting its work folder: the proof of a
@@ -410,7 +419,7 @@ $proof = Join-Path $ProjectRoot ("build/singleplayer-screen-proof/{0}-{1}-{2}" -
 # The folder gets its final name only once it holds everything, script log included.
 $partial = "$proof.partial"
 New-Item -ItemType Directory -Path $partial -Force | Out-Null
-Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $partial
+foreach ($shot in $shots) { Copy-Item -LiteralPath (Join-Path $screenshots "chunkpruner-$shot.png") -Destination $partial }
 $header = @(
     "Singleplayer screen checks on $Minecraft $Loader ($version)",
     "JAR $(Split-Path -Leaf $Jar), SHA-256 $jarHash, last written $((Get-Item -LiteralPath $Jar).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))",
@@ -418,10 +427,10 @@ $header = @(
 )
 Set-Content -LiteralPath (Join-Path $partial 'checks.txt') -Value ($header + $results) -Encoding utf8
 Set-Content -LiteralPath (Join-Path $partial 'client.log') -Value $clientLog -Encoding utf8
-Write-Host "Proof: $proof"
 Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
 Stop-Transcript | Out-Null
 $transcribing = $false
 Copy-Item -LiteralPath $scriptLog -Destination $partial
 Rename-Item -LiteralPath $partial -NewName (Split-Path -Leaf $proof)
+Write-Host "Proof: $proof"
