@@ -100,6 +100,17 @@ final class Ui {
         return widgets(screen).stream().anyMatch(widget -> key.equals(keyOf(widget)));
     }
 
+    /** The arguments of the first widget showing one of the keys, or null when none shows them. */
+    static Object[] argsOf(Screen screen, String... keys) {
+        for (AbstractWidget widget : widgets(screen)) {
+            if (widget.getMessage().getContents() instanceof TranslatableContents translatable
+                    && List.of(keys).contains(translatable.getKey())) {
+                return translatable.getArgs();
+            }
+        }
+        return null;
+    }
+
     String screenText() throws Exception {
         return onGameThread(() -> {
             StringBuilder text = new StringBuilder();

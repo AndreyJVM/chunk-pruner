@@ -1,6 +1,7 @@
 package fr.palawi.chunkpruner.driver;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -250,7 +251,8 @@ public final class ScreenDriver {
                 }
             } else if (bar.written() != null) {
                 checkBarDrawn(shot, bar);
-                String result = bar.done() + " of " + bar.total() + " regions, with its text, drawn in the screenshot";
+                String result = bar.done() + " of " + bar.total() + " regions, with its text at " + bar.text()[0]
+                        + " of " + bar.text()[1] + ", drawn in the screenshot";
                 Ui.LOGGER.info("Chunk Pruner screen driver: progress bar at {}", result);
                 return result;
             } else {
@@ -272,6 +274,7 @@ public final class ScreenDriver {
             long done,
             long total,
             boolean filled,
+            long[] text,
             int guiWidth,
             int[] points,
             int[] colours,
@@ -286,10 +289,9 @@ public final class ScreenDriver {
         }
         int width = Ui.intField(screen, "BAR_WIDTH");
         boolean filled = progress[0] * width >= 2 * progress[1];
-        boolean text = Ui.shows(screen, "chunkpruner.screen.prune_running")
-                || Ui.shows(screen, "chunkpruner.screen.resume_running");
-        if (!capture || !text) {
-            return new Bar(progress[0], progress[1], filled, 0, null, null, null);
+        long[] text = textProgress(screen, progress);
+        if (!capture || text == null) {
+            return new Bar(progress[0], progress[1], filled, null, 0, null, null, null);
         }
         int left = screen.width / 2 - width / 2;
         int middle = Ui.intField(screen, "barTop") + Ui.intField(screen, "BAR_HEIGHT") / 2;
@@ -299,10 +301,32 @@ public final class ScreenDriver {
                 progress[0],
                 progress[1],
                 filled,
+                text,
                 screen.width,
                 new int[] {left + 1, middle, left - 1, middle},
                 new int[] {Ui.intField(screen, "BAR_COLOR"), 0xFF000000},
                 written);
+    }
+
+    /**
+     * The regions done and to rewrite that the progress text shows, once it shows more than 0 done;
+     * null before. The screen rebuilds the text once a second, so it may lag behind the bar, but
+     * never runs ahead of it nor names another total.
+     */
+    private static long[] textProgress(Screen screen, long[] progress) {
+        Object[] args = Ui.argsOf(screen, "chunkpruner.screen.prune_running", "chunkpruner.screen.resume_running");
+        if (args == null) {
+            return null;
+        }
+        if (args.length != 2 || !(args[0] instanceof Number done) || !(args[1] instanceof Number total)) {
+            throw new IllegalStateException("The progress text has the arguments " + Arrays.toString(args));
+        }
+        if (total.longValue() != progress[1] || done.longValue() > progress[0]) {
+            throw new IllegalStateException(String.format(
+                    "The progress text shows %d of %d regions while the bar is at %d of %d",
+                    done.longValue(), total.longValue(), progress[0], progress[1]));
+        }
+        return done.longValue() > 0 ? new long[] {done.longValue(), total.longValue()} : null;
     }
 
     private void checkBarDrawn(String shot, Bar bar) throws Exception {

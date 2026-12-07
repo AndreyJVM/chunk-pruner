@@ -254,8 +254,12 @@ try {
     Send-GoAhead 'go-interrupted'
     if ($skipped -notmatch 'Removed .* unvisited chunks .* No backup was made\.') { throw "The prune without a world backup ended with: $skipped" }
     $bar = Get-FirstLine -Text $skipped -Pattern '^bar: '
-    if ($bar -notmatch '^bar: \d+ of \d+ regions, with its text, drawn in the screenshot') {
+    if ($bar -notmatch '^bar: (\d+) of (\d+) regions, with its text at (\d+) of (\d+), drawn in the screenshot') {
         throw "The progress bar of the large world's prune and its text were not seen ($bar)."
+    }
+    # The text, rebuilt once a second, may lag behind the bar but never runs ahead of it.
+    if ($Matches[4] -ne $Matches[2] -or [long]$Matches[3] -lt 1 -or [long]$Matches[3] -gt [long]$Matches[1]) {
+        throw "The progress text does not match the bar ($bar)."
     }
     Write-Host "  prune without backup: $(Get-FirstLine -Text $skipped -Pattern '^Removed ')"
     Write-Host "  progress $bar"
