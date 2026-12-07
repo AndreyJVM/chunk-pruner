@@ -43,14 +43,17 @@ public final class FixturePruneTool {
     private FixturePruneTool() {}
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 2) {
+        String command = args.length == 0 ? "" : args[0];
+        int needed =
+                command.equals("absent") || command.equals("generated") || command.equals("startup-pruned") ? 4 : 2;
+        if (args.length < needed) {
             System.err.println(
                     "usage: prune <world> | prune-interrupted <world> | interrupt <world> | absent <world> <x> <z>"
                             + " | generated <world> <x> <z> | startup-pruned <source> <reference> <world>");
             System.exit(2);
         }
         Path world = Path.of(args[1]);
-        switch (args[0]) {
+        switch (command) {
             case "prune" -> System.exit(prune(world, false));
             case "prune-interrupted" -> System.exit(prune(world, true));
             case "interrupt" -> System.exit(interrupt(world));
