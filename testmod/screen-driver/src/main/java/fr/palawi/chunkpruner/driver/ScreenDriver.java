@@ -436,6 +436,9 @@ public final class ScreenDriver {
 
     /** On the game thread: null when no button and no Escape leaves the screen of a running run. */
     private static String lockedProblem(Screen screen) {
+        if (Ui.shows(screen, "chunkpruner.screen.backup_failed")) {
+            return "the world backup failed (chunkpruner.screen.backup_failed), so no run started";
+        }
         for (String done : RUN_ENDS) {
             if (Ui.shows(screen, done)) {
                 return "the run had already ended (" + done + ") when the screen was checked";
