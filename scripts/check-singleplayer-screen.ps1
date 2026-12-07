@@ -94,7 +94,8 @@ function Set-FolderWritable {
         # Root, for one, writes to a read-only folder: the world backup would then not fail.
         $probe = Join-Path $Path 'write-probe'
         $written = $true
-        try { Set-Content -LiteralPath $probe -Value '' -ErrorAction Stop } catch { $written = $false }
+        # Only a refused write proves the rights; any other failure stops the check.
+        try { Set-Content -LiteralPath $probe -Value '' -ErrorAction Stop } catch [System.UnauthorizedAccessException] { $written = $false }
         if ($written) {
             Remove-Item -LiteralPath $probe -Force
             throw "$Path is still writable for this user, so the world backup cannot be made to fail (run the check as a normal user)."
