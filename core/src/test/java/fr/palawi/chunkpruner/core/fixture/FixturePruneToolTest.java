@@ -9,7 +9,10 @@ import fr.palawi.chunkpruner.core.engine.RunContext;
 import fr.palawi.chunkpruner.core.engine.RunMode;
 import fr.palawi.chunkpruner.core.engine.RunSettings;
 import fr.palawi.chunkpruner.core.fixture.ReferenceWorld.Chunk;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -67,20 +70,7 @@ class FixturePruneToolTest {
     void prunedChunksTheGameSavedAgainAreCountedNotFailed(String name) throws Exception {
         pruneReference(name);
         Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
-        Set<String> keptFiles = new HashSet<>();
-        Set<Long> keptKeys = new HashSet<>();
-        for (Chunk c : ReferenceWorld.read(reference).chunks("region", true)) {
-            keptFiles.add(c.file());
-            keptKeys.add(c.key());
-        }
-        Chunk removed = null;
-        for (Chunk c : ReferenceWorld.read(source).chunks("region", true)) {
-            if (!keptKeys.contains(c.key()) && keptFiles.contains(c.file())) {
-                removed = c;
-                break;
-            }
-        }
-        assertTrue(removed != null, "a region file holds both kept and removed chunks");
+        Chunk removed = removedChunkInAKeptRegion();
         // The game saving the region again: the source file, every entry with a later save time.
         Path file = regionFile(world, removed.file());
         Files.copy(regionFile(source, removed.file()), file, StandardCopyOption.REPLACE_EXISTING);
@@ -130,6 +120,36 @@ class FixturePruneToolTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
+    void aRemovedChunkLeftWithItsOldSaveTimeFails(String name) throws Exception {
+        pruneReference(name);
+        Path world = FixtureWorlds.copy(reference, temp.resolve("world"));
+        Chunk removed = removedChunkInAKeptRegion();
+        // The chunk as the source holds it, appended to the kept region file with its old header entry.
+        Path file = regionFile(world, removed.file());
+        try (RandomAccessFile region = new RandomAccessFile(file.toFile(), "rw")) {
+            long offset = (region.length() + 4095) / 4096;
+            region.seek(offset * 4096);
+            region.write(removed.sectors());
+            region.seek(removed.index() * 4L);
+            region.writeInt((int) offset << 8 | removed.sectorCount());
+            region.seek(4096 + removed.index() * 4L);
+            region.writeInt(removed.timestamp());
+        }
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        PrintStream previous = System.err;
+        System.setErr(new PrintStream(errors, true, StandardCharsets.UTF_8));
+        try {
+            assertEquals(1, FixturePruneTool.startupPruned(source, reference, world));
+        } finally {
+            System.setErr(previous);
+        }
+        assertTrue(
+                errors.toString(StandardCharsets.UTF_8).contains("was pruned by the reference but not at startup"),
+                errors.toString(StandardCharsets.UTF_8));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.20.1", "1.21.1", "26.3"})
     void interruptLeavesAJournalAndARewrittenRegion(String name) throws Exception {
         Path original = FixtureWorlds.committed(name);
         Path world = FixtureWorlds.copy(original, temp.resolve("world"));
@@ -140,6 +160,22 @@ class FixturePruneToolTest {
         assertTrue(
                 before.keySet().stream().anyMatch(path -> !Objects.equals(before.get(path), after.get(path))),
                 "the killed prune rewrote or removed at least one file of the world");
+    }
+
+    /** A chunk the reference prune removed from a region file that keeps other chunks. */
+    private Chunk removedChunkInAKeptRegion() throws Exception {
+        Set<String> keptFiles = new HashSet<>();
+        Set<Long> keptKeys = new HashSet<>();
+        for (Chunk c : ReferenceWorld.read(reference).chunks("region", true)) {
+            keptFiles.add(c.file());
+            keptKeys.add(c.key());
+        }
+        for (Chunk c : ReferenceWorld.read(source).chunks("region", true)) {
+            if (!keptKeys.contains(c.key()) && keptFiles.contains(c.file()) && !c.external()) {
+                return c;
+            }
+        }
+        throw new IllegalStateException("no region file holds both kept and removed chunks");
     }
 
     /** Gives every chunk of the region file a save time later than the fixture's, as the game would. */
