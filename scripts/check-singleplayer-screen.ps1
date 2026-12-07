@@ -167,13 +167,13 @@ function Write-ClientConfig {
 function Get-ClientTail {
     param([hashtable]$Client)
     $log = Get-RealClientLog -Client $Client
-    if ($log) { return "End of its log:`n" + (($log -split "`r?`n" | Select-Object -Last 15) -join "`n") }
-    # A game that dies before its first log line leaves the cause in the launcher's output only.
+    $text = if ($log) { "End of its log:`n" + (($log -split "`r?`n" | Select-Object -Last 15) -join "`n") } else { 'Its log is empty or unreadable.' }
+    # A JVM crash or a game that dies before its first log line leaves the cause in the launcher's output only.
     $tail = foreach ($name in 'launcher.out.log', 'launcher.err.log') {
         $file = Join-Path $gameDir $name
         if (Test-Path -LiteralPath $file) { "${name}:"; Get-Content -LiteralPath $file -Tail 15 }
     }
-    return "No game log. End of the launcher output:`n" + ($tail -join "`n")
+    return "$text`nEnd of the launcher output:`n" + ($tail -join "`n")
 }
 
 function Assert-DriverRunning {
@@ -254,8 +254,7 @@ $results = @()
 $client = Start-RealClient -Launcher $launcherPath -Root $clientRoot -Version $version -JavaExe $javaExe `
     -Name 'Player' -GameDir $gameDir -JvmArgs @('-Xmx2G', "-Dchunkpruner.driver.signals=$signals")
 try {
-    # The first run of a loader version installs it before the game starts.
-    $opened = Wait-Signal -Client $client -Name 'screen-open' -Seconds 600
+    $opened = Wait-Signal -Client $client -Name 'screen-open'
     if ($opened -notmatch 'Settings from config[\\/]chunkpruner\.json') { throw "The screen opened without its settings: $opened" }
     Write-Host "  screen: $(Get-FirstLine -Text $opened -Pattern '\S')"
     $dry = Wait-Signal -Client $client -Name 'dry-run-done'
@@ -408,18 +407,21 @@ if ($LASTEXITCODE -ne 0) { throw 'git rev-parse failed, so the proof cannot name
 $changed = @(& git -C $ProjectRoot status --porcelain).Count
 if ($LASTEXITCODE -ne 0) { throw 'git status failed, so the proof cannot say whether the worktree was clean.' }
 $proof = Join-Path $ProjectRoot ("build/singleplayer-screen-proof/{0}-{1}-{2}" -f $Minecraft, $Loader, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-New-Item -ItemType Directory -Path $proof -Force | Out-Null
-Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $proof
+# The folder gets its final name only once it holds everything, script log included.
+$partial = "$proof.partial"
+New-Item -ItemType Directory -Path $partial -Force | Out-Null
+Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $partial
 $header = @(
     "Singleplayer screen checks on $Minecraft $Loader ($version)",
     "JAR $(Split-Path -Leaf $Jar), SHA-256 $jarHash, last written $((Get-Item -LiteralPath $Jar).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))",
     "Commit $($commit.Trim()), $changed changed or untracked files in the worktree"
 )
-Set-Content -LiteralPath (Join-Path $proof 'checks.txt') -Value ($header + $results) -Encoding utf8
-Set-Content -LiteralPath (Join-Path $proof 'client.log') -Value $clientLog -Encoding utf8
+Set-Content -LiteralPath (Join-Path $partial 'checks.txt') -Value ($header + $results) -Encoding utf8
+Set-Content -LiteralPath (Join-Path $partial 'client.log') -Value $clientLog -Encoding utf8
 Write-Host "Proof: $proof"
 Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
 Stop-Transcript | Out-Null
 $transcribing = $false
-Copy-Item -LiteralPath $scriptLog -Destination $proof
+Copy-Item -LiteralPath $scriptLog -Destination $partial
+Rename-Item -LiteralPath $partial -NewName (Split-Path -Leaf $proof)
