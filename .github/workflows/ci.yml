@@ -99,6 +99,15 @@ jobs:
           ./gradlew -p ../versions spotlessCheck --no-daemon
           ./gradlew -p ../testmod spotlessCheck --no-daemon
 
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-test-reports
+          path: core/build/reports/tests/
+          retention-days: 14
+          if-no-files-found: ignore
+
   fixtures:
     name: Fixture worlds ${{ matrix.minecraft }}
     runs-on: ubuntu-latest
@@ -184,6 +193,7 @@ jobs:
             build/pruned-check/*/logs/
             build/pruned-check/*/*.log
             core/build/reports/tests/
+          retention-days: 14
           if-no-files-found: ignore
 
   bands:
@@ -272,6 +282,7 @@ jobs:
             build/prod-smoke/*/logs/
             build/prod-smoke/*/*.log
             build/prod-smoke/*/crash-reports/
+          retention-days: 14
           if-no-files-found: ignore
 
       - name: Upload release JAR
@@ -279,6 +290,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.path }}/build/libs/${{ matrix.artifact }}-*.jar
+          retention-days: 14
           if-no-files-found: error
 
   verify-artifacts:
@@ -362,18 +374,18 @@ jobs:
           agent="${GITHUB_REPOSITORY} release workflow"
           # A public project answers with any token, so the token is checked on its own first
           # (needs the "Read user data" scope).
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+          code=$(curl -sS --connect-timeout 15 --max-time 60 -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
             "https://api.modrinth.com/v2/user")
           if [ "$code" != "200" ]; then
             echo "::error::Modrinth answered HTTP $code to MODRINTH_TOKEN."; exit 1
           fi
           # A draft project is only visible with a token of its owner.
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+          code=$(curl -sS --connect-timeout 15 --max-time 60 -o /dev/null -w '%{http_code}' -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
             "https://api.modrinth.com/v2/project/$MODRINTH_ID")
           if [ "$code" != "200" ]; then
             echo "::error::Modrinth answered HTTP $code for project $MODRINTH_ID with MODRINTH_TOKEN."; exit 1
           fi
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$agent" -H "X-Api-Token: $CURSEFORGE_TOKEN" \
+          code=$(curl -sS --connect-timeout 15 --max-time 60 -o /dev/null -w '%{http_code}' -A "$agent" -H "X-Api-Token: $CURSEFORGE_TOKEN" \
             "https://minecraft.curseforge.com/api/game/versions")
           if [ "$code" != "200" ]; then
             echo "::error::CurseForge answered HTTP $code to CURSEFORGE_TOKEN."; exit 1
@@ -398,13 +410,24 @@ jobs:
           pattern: chunk-pruner-*
           merge-multiple: true
 
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          (
+            cd release
+            find . -type f -name '*.jar' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
+          )
+          test -s release/SHA256SUMS.txt
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
           name: Chunk Pruner ${{ github.ref_name }}
           body_path: .github/release-notes/${{ github.ref_name }}.md
-          files: release/**/*.jar
+          files: |
+            release/**/*.jar
+            release/SHA256SUMS.txt
           prerelease: true
           fail_on_unmatched_files: true
           overwrite_files: false
@@ -481,7 +504,7 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           number="$version+$TARGET-$LOADER"
-          versions=$(curl -fsS -A "${GITHUB_REPOSITORY} release workflow" -H "Authorization: $MODRINTH_TOKEN" \
+          versions=$(curl -fsS --connect-timeout 15 --max-time 60 -A "${GITHUB_REPOSITORY} release workflow" -H "Authorization: $MODRINTH_TOKEN" \
             "https://api.modrinth.com/v2/project/$MODRINTH_ID/version")
           found=$(jq --arg n "$number" '[.[] | select(.version_number == $n)] | length' <<< "$versions")
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -525,13 +548,13 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           api="https://api.modrinth.com/v3"
           agent="${GITHUB_REPOSITORY} release workflow"
-          versions=$(curl -fsS -A "$agent" -H "Authorization: $MODRINTH_TOKEN" "$api/project/$MODRINTH_ID/version")
+          versions=$(curl -fsS --connect-timeout 15 --max-time 60 -A "$agent" -H "Authorization: $MODRINTH_TOKEN" "$api/project/$MODRINTH_ID/version")
           ids=$(jq -r --arg v "$version" '.[] | select(.version_number | startswith($v + "+")) | "\(.id) \(.version_number)"' <<< "$versions")
           found=$(grep -c . <<< "$ids" || true)
           failed=0
           while read -r id number; do
             [ -n "$id" ] || continue
-            code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+            code=$(curl -sS --connect-timeout 15 --max-time 60 -o /dev/null -w '%{http_code}' -X PATCH -A "$agent" -H "Authorization: $MODRINTH_TOKEN" \
               -H 'Content-Type: application/json' -d "{\"environment\":\"$ENVIRONMENT\"}" "$api/version/$id")
             echo "HTTP $code $number"
             [ "$code" = "204" ] || { echo "::error::Could not set the environment of $number (HTTP $code)."; failed=1; }

@@ -4,8 +4,7 @@ on:
   pull_request:
     types: [closed]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   delete-branch:
@@ -16,6 +15,9 @@ jobs:
       github.event.pull_request.head.ref != 'main' &&
       github.event.pull_request.head.ref != 'dev'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       - name: Delete the branch unless it is already gone
         env:
