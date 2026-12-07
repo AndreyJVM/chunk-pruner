@@ -41,10 +41,12 @@ $serverJar = Install-VanillaServer -Minecraft $Minecraft -CacheRoot (Join-Path $
 # A world left by an earlier, interrupted run is kept: its full regions are skipped below.
 New-Item -ItemType Directory -Path $serverDir -Force | Out-Null
 $password = [Guid]::NewGuid().ToString('N')
+# With no player, servers from 1.21.2 on pause after 60 s by default and stop generating the
+# force loaded chunks; older servers ignore the key.
 Write-VanillaServerConfig -ServerDir $serverDir -Properties @(
     'online-mode=false', 'white-list=false', "server-port=$ServerPort", 'enable-rcon=true', "rcon.port=$RconPort",
     "rcon.password=$password", "level-seed=$Seed", 'level-name=world', 'max-tick-time=-1', 'view-distance=4',
-    'simulation-distance=4', 'spawn-protection=0')
+    'simulation-distance=4', 'spawn-protection=0', 'pause-when-empty-seconds=0')
 # The log of an earlier run would show its 'Done' line before this server starts.
 Remove-Item -LiteralPath (Join-Path $serverDir 'logs/latest.log') -ErrorAction SilentlyContinue
 
