@@ -33,6 +33,9 @@ param(
 $settings = Get-FixtureVersion $Minecraft
 $javaExe = Get-JavaExe -Version $settings.Java
 if (-not $OutputRoot) { $OutputRoot = Join-Path $ProjectRoot "build/benchmark/world-$Minecraft-$Side" }
+# Only a run that checks every region writes it again at the end.
+$complete = Join-Path $OutputRoot 'complete.txt'
+if (Test-Path -LiteralPath $complete) { Remove-Item -LiteralPath $complete }
 $serverDir = Join-Path $OutputRoot 'server'
 $serverJar = Install-VanillaServer -Minecraft $Minecraft -CacheRoot (Join-Path $ProjectRoot 'build/fixtures/servers')
 # A world left by an earlier, interrupted run is kept: its full regions are skipped below.
@@ -145,6 +148,6 @@ $missing = @(for ($rz = -$half; $rz -lt $Side - $half; $rz++) {
     for ($rx = -$half; $rx -lt $Side - $half; $rx++) { if (-not (Test-RegionFull $rx $rz)) { "r.$rx.$rz.mca" } }
 })
 if ($missing.Count -gt 0) { throw "These regions do not hold their 1024 chunks: $($missing -join ', ')" }
-Set-Content -LiteralPath (Join-Path $OutputRoot 'complete.txt') -Value "Minecraft $Minecraft, side $Side, seed ${Seed}: all $($Side * $Side) regions of the square are full." -Encoding ascii
+Set-Content -LiteralPath $complete -Value "Minecraft $Minecraft, side $Side, seed ${Seed}: all $($Side * $Side) regions of the square are full." -Encoding ascii
 $minutes = ((Get-Date) - $started).TotalMinutes
 Write-Host ("Generated {0} regions in {1:N1} min; all {2} regions of the square are full. World: {3}" -f $all.Count, $minutes, ($Side * $Side), (Join-Path $serverDir 'world')) -ForegroundColor Green
