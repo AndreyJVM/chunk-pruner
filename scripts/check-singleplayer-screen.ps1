@@ -275,7 +275,7 @@ try {
     Wait-Signal -Client $client -Name 'closed' -Seconds 60 | Out-Null
     $game = Get-Process -Id $client.GamePid -ErrorAction SilentlyContinue
     if ($game -and -not $game.WaitForExit(60000)) { throw 'The real client did not stop within a minute of the driver closing it.' }
-    $client.Launcher.WaitForExit(30000) | Out-Null
+    if (-not $client.Launcher.WaitForExit(30000)) { throw 'The launcher did not stop within 30 seconds of the game.' }
     $crashes = @(Get-ChildItem -LiteralPath (Join-Path $gameDir 'crash-reports') -File -ErrorAction SilentlyContinue)
     if ($crashes.Count -gt 0) { throw "The real client wrote a crash report: $($crashes[0].Name)" }
     $clientLog = Get-RealClientLog -Client $client
