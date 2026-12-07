@@ -39,6 +39,7 @@ foreach ($band in (Get-VersionMatrix).bands) {
 
 Write-Host ''
 $results | Select-Object Minecraft, Loader, Status, Seconds, Detail | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+if ($results.Count -eq 0) { throw 'The version matrix gave no version and loader to check.' }
 $failures = @($results | Where-Object Status -eq 'FAIL')
 if ($failures.Count -gt 0) { throw "$($failures.Count) of $($results.Count) singleplayer screen checks failed." }
 Write-Host "All $($results.Count) singleplayer screen checks passed." -ForegroundColor Green
