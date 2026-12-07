@@ -118,7 +118,15 @@ $scriptLog = Join-Path $work 'script.log'
 Start-Transcript -LiteralPath $scriptLog | Out-Null
 $transcribing = $true
 # A trap covers the whole script, also the checks above that fail before the transcript starts.
-trap { if ($transcribing) { Stop-Transcript | Out-Null }; break }
+trap {
+    if ($transcribing) {
+        # The reason goes in the log before it closes: the console alone loses it.
+        Write-Host ($_ | Out-String)
+        Write-Host $_.ScriptStackTrace
+        Stop-Transcript | Out-Null
+    }
+    break
+}
 
 # The driver is built with the band's Gradle wrapper, against the band's Minecraft and loader.
 $driverDir = Join-Path $ProjectRoot 'testmod/screen-driver'
@@ -156,23 +164,43 @@ function Write-ClientConfig {
     Set-Content -LiteralPath (Join-Path $gameDir 'config/chunkpruner.json') -Value ($config | ConvertTo-Json) -Encoding ascii
 }
 
+function Get-ClientTail {
+    param([hashtable]$Client)
+    $log = Get-RealClientLog -Client $Client
+    if ($log) { return "End of its log:`n" + (($log -split "`r?`n" | Select-Object -Last 15) -join "`n") }
+    # A game that dies before its first log line leaves the cause in the launcher's output only.
+    $tail = foreach ($name in 'launcher.out.log', 'launcher.err.log') {
+        $file = Join-Path $gameDir $name
+        if (Test-Path -LiteralPath $file) { "${name}:"; Get-Content -LiteralPath $file -Tail 15 }
+    }
+    return "No game log. End of the launcher output:`n" + ($tail -join "`n")
+}
+
+function Assert-DriverRunning {
+    param([string]$Name)
+    $failed = Join-Path $signals 'failed'
+    if (Test-Path -LiteralPath $failed) { throw "The screen driver stopped before '$Name': $(Get-Content -LiteralPath $failed -Raw)" }
+}
+
+# The driver gives each of its waits 5 minutes and names the one that fails; the script waits
+# longer, so it only times out when the game itself stops answering.
 function Wait-Signal {
-    param([hashtable]$Client, [string]$Name, [int]$Seconds = 300)
+    param([hashtable]$Client, [string]$Name, [int]$Seconds = 1200)
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
-        $failed = Join-Path $signals 'failed'
-        if (Test-Path -LiteralPath $failed) { throw "The screen driver stopped before '$Name': $(Get-Content -LiteralPath $failed -Raw)" }
+        Assert-DriverRunning -Name $Name
         $file = Join-Path $signals $Name
         if (Test-Path -LiteralPath $file) { return [string](Get-Content -LiteralPath $file -Raw) }
         if (-not (Test-RealClientRunning -Client $Client)) {
+            # The driver may have written its reason just before the game stopped.
+            Assert-DriverRunning -Name $Name
             $crash = Get-ChildItem -LiteralPath (Join-Path $gameDir 'crash-reports') -File -ErrorAction SilentlyContinue | Select-Object -First 1
-            $logTail = ((Get-RealClientLog -Client $Client) -split "`r?`n" | Select-Object -Last 15) -join "`n"
             $crashText = if ($crash) { "crash report $($crash.Name)" } else { 'no crash report' }
-            throw "The real client stopped before '$Name' ($crashText). End of its log:`n$logTail"
+            throw "The real client stopped before '$Name' ($crashText). $(Get-ClientTail -Client $Client)"
         }
         Start-Sleep -Milliseconds 500
     }
-    throw "The screen driver did not reach '$Name' within $Seconds s."
+    throw "The screen driver did not reach '$Name' within $Seconds s. $(Get-ClientTail -Client $Client)"
 }
 
 function Send-GoAhead {
@@ -393,4 +421,5 @@ Write-Host "Proof: $proof"
 Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
 Stop-Transcript | Out-Null
+$transcribing = $false
 Copy-Item -LiteralPath $scriptLog -Destination $proof
