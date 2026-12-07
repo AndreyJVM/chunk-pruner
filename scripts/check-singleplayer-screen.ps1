@@ -112,6 +112,10 @@ $mods = Join-Path $gameDir 'mods'
 $saves = Join-Path $gameDir 'saves'
 $signals = Join-Path $work 'signals'
 New-Item -ItemType Directory -Path $mods, $saves, $backupsDir -Force | Out-Null
+# The script log is part of the proof; the trap closes it when a check fails, then lets the error go.
+$scriptLog = Join-Path $work 'script.log'
+Start-Transcript -LiteralPath $scriptLog | Out-Null
+trap { Stop-Transcript | Out-Null; break }
 
 # The driver is built with the band's Gradle wrapper, against the band's Minecraft and loader.
 $driverDir = Join-Path $ProjectRoot 'testmod/screen-driver'
@@ -364,6 +368,9 @@ $proof = Join-Path $ProjectRoot ("build/singleplayer-screen-proof/{0}-{1}-{2}" -
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $proof
 Set-Content -LiteralPath (Join-Path $proof 'checks.txt') -Value (@("Singleplayer screen checks on $Minecraft $Loader ($version), JAR $(Split-Path -Leaf $Jar):") + $results) -Encoding utf8
-Write-Host "Screenshots: $proof"
+Set-Content -LiteralPath (Join-Path $proof 'client.log') -Value $clientLog -Encoding utf8
+Write-Host "Proof: $proof"
 Write-Host "Singleplayer screen checks on $Minecraft $Loader ($version):" -ForegroundColor Green
 $results | ForEach-Object { Write-Host "  $_" -ForegroundColor Green }
+Stop-Transcript | Out-Null
+Copy-Item -LiteralPath $scriptLog -Destination $proof
