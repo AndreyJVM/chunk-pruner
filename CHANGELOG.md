@@ -4,7 +4,7 @@ All notable changes to Chunk Pruner are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-04
+## [0.1.0] - 2026-12-07
 
 First release, for Minecraft 1.20.1 (Forge, Fabric), 1.21.1 and 26.3 (Forge, Fabric, NeoForge).
 
