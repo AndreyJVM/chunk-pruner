@@ -1,6 +1,7 @@
 package fr.palawi.chunkpruner.driver;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -294,18 +295,31 @@ public final class ScreenDriver {
             return new Bar(progress[0], progress[1], filled, null, 0, null, null, null);
         }
         int left = screen.width / 2 - width / 2;
-        int middle = Ui.intField(screen, "barTop") + Ui.intField(screen, "BAR_HEIGHT") / 2;
+        int top = Ui.intField(screen, "barTop");
+        int height = Ui.intField(screen, "BAR_HEIGHT");
+        int middle = top + height / 2;
+        int black = 0xFF000000;
+        // A filled pixel framed in black on its left, above and below; a dark background alone
+        // cannot show that. The bar never shrinks, so the end of the bar unfilled now was unfilled
+        // in the frame the game drew last.
+        List<int[]> expected = new ArrayList<>(List.of(
+                new int[] {left + 1, middle, Ui.intField(screen, "BAR_COLOR")},
+                new int[] {left - 1, middle, black},
+                new int[] {left + 1, top - 1, black},
+                new int[] {left + 1, top + height, black}));
+        if (progress[0] * width < (width - 2) * progress[1]) {
+            expected.add(new int[] {left + width - 2, middle, black});
+        }
+        int[] points = new int[2 * expected.size()];
+        int[] colours = new int[expected.size()];
+        for (int i = 0; i < expected.size(); i++) {
+            points[2 * i] = expected.get(i)[0];
+            points[2 * i + 1] = expected.get(i)[1];
+            colours[i] = expected.get(i)[2];
+        }
         CompletableFuture<Component> written = new CompletableFuture<>();
         Game.screenshot(ui.game(), shot, written::complete);
-        return new Bar(
-                progress[0],
-                progress[1],
-                filled,
-                text,
-                screen.width,
-                new int[] {left + 1, middle, left - 1, middle},
-                new int[] {Ui.intField(screen, "BAR_COLOR"), 0xFF000000},
-                written);
+        return new Bar(progress[0], progress[1], filled, text, screen.width, points, colours, written);
     }
 
     /**
