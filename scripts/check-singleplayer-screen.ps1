@@ -161,10 +161,15 @@ function Wait-Signal {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         $failed = Join-Path $signals 'failed'
-        if (Test-Path -LiteralPath $failed) { throw "The screen driver stopped: $(Get-Content -LiteralPath $failed -Raw)" }
+        if (Test-Path -LiteralPath $failed) { throw "The screen driver stopped before '$Name': $(Get-Content -LiteralPath $failed -Raw)" }
         $file = Join-Path $signals $Name
         if (Test-Path -LiteralPath $file) { return [string](Get-Content -LiteralPath $file -Raw) }
-        if (-not (Test-RealClientRunning -Client $Client)) { throw "The real client stopped before '$Name'." }
+        if (-not (Test-RealClientRunning -Client $Client)) {
+            $crash = Get-ChildItem -LiteralPath (Join-Path $gameDir 'crash-reports') -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            $logTail = ((Get-RealClientLog -Client $Client) -split "`r?`n" | Select-Object -Last 15) -join "`n"
+            $crashText = if ($crash) { "crash report $($crash.Name)" } else { 'no crash report' }
+            throw "The real client stopped before '$Name' ($crashText). End of its log:`n$logTail"
+        }
         Start-Sleep -Milliseconds 500
     }
     throw "The screen driver did not reach '$Name' within $Seconds s."
@@ -264,7 +269,7 @@ try {
     Send-GoAhead 'go-interrupted'
     if ($skipped -notmatch 'Removed .* unvisited chunks .* No backup was made\.') { throw "The prune without a world backup ended with: $skipped" }
     $bar = Get-FirstLine -Text $skipped -Pattern '^bar: '
-    if ($bar -notmatch '^bar: (\d+) of (\d+) regions, with its text at (\d+) of (\d+), drawn in the screenshot') {
+    if ($bar -notmatch '^bar: (\d+) of (\d+) regions, drawn in the screenshot, with the text of its widget at (\d+) of (\d+)') {
         throw "The progress bar of the large world's prune and its text were not seen ($bar)."
     }
     # The text, rebuilt once a second, may lag behind the bar but never runs ahead of it.
@@ -368,17 +373,19 @@ foreach ($shot in 'edit-world', 'dry-run', 'backup-prompt', 'prune', 'large-dry-
 }
 # The next run on this version and loader starts by deleting its work folder: the proof of a
 # passed run is kept apart, with the screenshots of each screen state and the checks.
+# A JAR keeps its name from one build to the next: the proof says which file and which code it checked.
+$jarHash = (Get-FileHash -LiteralPath $Jar -Algorithm SHA256).Hash.ToLowerInvariant()
+$commit = & git -C $ProjectRoot rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'git rev-parse failed, so the proof cannot name the commit it checked.' }
+$changed = @(& git -C $ProjectRoot status --porcelain).Count
+if ($LASTEXITCODE -ne 0) { throw 'git status failed, so the proof cannot say whether the worktree was clean.' }
 $proof = Join-Path $ProjectRoot ("build/singleplayer-screen-proof/{0}-{1}-{2}" -f $Minecraft, $Loader, (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 Copy-Item -Path (Join-Path $screenshots '*.png') -Destination $proof
-# A JAR keeps its name from one build to the next: the proof says which file and which code it checked.
-$jarHash = (Get-FileHash -LiteralPath $Jar -Algorithm SHA256).Hash.ToLowerInvariant()
-$commit = (& git -C $ProjectRoot rev-parse HEAD).Trim()
-$changed = @(& git -C $ProjectRoot status --porcelain).Count
 $header = @(
     "Singleplayer screen checks on $Minecraft $Loader ($version)",
     "JAR $(Split-Path -Leaf $Jar), SHA-256 $jarHash, last written $((Get-Item -LiteralPath $Jar).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))",
-    "Commit $commit, $changed changed or untracked files in the worktree"
+    "Commit $($commit.Trim()), $changed changed or untracked files in the worktree"
 )
 Set-Content -LiteralPath (Join-Path $proof 'checks.txt') -Value ($header + $results) -Encoding utf8
 Set-Content -LiteralPath (Join-Path $proof 'client.log') -Value $clientLog -Encoding utf8

@@ -89,10 +89,24 @@ public final class ScreenDriver {
         } catch (Throwable e) {
             // The last frame of the driver thread: whatever stopped it, the script gets the cause.
             Ui.LOGGER.error("Chunk Pruner screen driver stopped", e);
-            ui.signal("failed", String.valueOf(e));
+            ui.signal("failed", failure(e));
         } finally {
             running.execute(running::stop);
         }
+    }
+
+    /**
+     * The exception and the driver frames it went through, which name the step: a timeout carries
+     * no message of its own.
+     */
+    static String failure(Throwable e) {
+        StringBuilder text = new StringBuilder(String.valueOf(e));
+        for (StackTraceElement frame : e.getStackTrace()) {
+            if (frame.getClassName().startsWith("fr.palawi.chunkpruner.driver.")) {
+                text.append("\n  at ").append(frame);
+            }
+        }
+        return text.toString();
     }
 
     private void screenTest() throws Exception {
@@ -255,8 +269,9 @@ public final class ScreenDriver {
                 }
             } else if (bar.written() != null) {
                 checkBarDrawn(shot, bar);
-                String result = bar.done() + " of " + bar.total() + " regions, with its text at " + bar.text()[0]
-                        + " of " + bar.text()[1] + ", drawn in the screenshot";
+                String result =
+                        bar.done() + " of " + bar.total() + " regions, drawn in the screenshot, with the text of"
+                                + " its widget at " + bar.text()[0] + " of " + bar.text()[1];
                 Ui.LOGGER.info("Chunk Pruner screen driver: progress bar at {}", result);
                 return result;
             } else {
