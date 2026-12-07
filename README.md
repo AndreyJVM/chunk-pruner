@@ -6,6 +6,8 @@
 [![Loaders](https://img.shields.io/badge/Loaders-Forge%20%7C%20Fabric%20%7C%20NeoForge-2d6a4f)](docs/SUPPORT.md)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+![Chunk Pruner screen after a dry run: a prune would remove 3,116 unvisited chunks (12.8 MB) and keep 586](https://cdn.modrinth.com/data/vEAhY53v/images/5a87da82f81cdecf58acc27273dda9ccfe48664c.png)
+
 Chunk Pruner is a mod for Forge, NeoForge and Fabric that trims a world by deleting the chunks nobody played in, while the world is not loaded. It runs at server startup, from the singleplayer Edit World screen, or as a command-line tool. Status: beta, first release 0.1.0.
 
 ## Why worlds get big
