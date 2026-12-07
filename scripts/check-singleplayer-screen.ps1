@@ -325,13 +325,21 @@ Compare-Hashes -Expected $referenceHashes -Actual (Get-StorageHashes -World $int
 if (Test-Path -LiteralPath (Join-Path $interrupted 'chunkpruner/journal.json')) { throw 'The finished interrupted prune left its journal.' }
 $results += 'interrupted prune: the screen says so, and its dry run finishes the prune with the files of an uninterrupted one and no journal'
 
+function Get-LineIndex {
+    param([string[]]$Lines, [string]$Pattern)
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        if ($Lines[$i] -match $Pattern) { return $i }
+    }
+    return -1
+}
+
 # E1: the integrated server starts, prunes, and only then loads the levels.
-$serverStart = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Starting integrated minecraft server' })
-$e1Start = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Chunk Pruner: pruning for auto-prune before the world loads' })
-$e1Done = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match 'Chunk Pruner: Removed .* Report: .*Startup' })
+$serverStart = Get-LineIndex -Lines $logLines -Pattern 'Starting integrated minecraft server'
+$e1Start = Get-LineIndex -Lines $logLines -Pattern 'Chunk Pruner: pruning for auto-prune before the world loads'
+$e1Done = Get-LineIndex -Lines $logLines -Pattern 'Chunk Pruner: Removed .* Report: .*Startup'
 # The first line the game logs once it has created the levels; it logs nothing while it creates them.
 $levelLine = if ($Minecraft -eq '26.3') { 'Loading \d+ persistent chunks' } else { 'Preparing start region for dimension' }
-$levels = [array]::FindIndex($logLines, [Predicate[string]] { param($l) $l -match $levelLine })
+$levels = Get-LineIndex -Lines $logLines -Pattern $levelLine
 if ($serverStart -lt 0 -or $e1Start -le $serverStart -or $e1Done -le $e1Start -or $levels -le $e1Done) {
     throw "The client log does not show the integrated server pruning before it loads the levels (lines $serverStart, $e1Start, $e1Done, $levels)."
 }
