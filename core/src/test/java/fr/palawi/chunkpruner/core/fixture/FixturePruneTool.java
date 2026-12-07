@@ -46,10 +46,7 @@ public final class FixturePruneTool {
         switch (args[0]) {
             case "prune" -> System.exit(prune(world, false));
             case "prune-interrupted" -> System.exit(prune(world, true));
-            case "interrupt" -> {
-                killAfterFirstRegion(world);
-                System.exit(Files.exists(world.resolve("chunkpruner/journal.json")) ? 0 : 1);
-            }
+            case "interrupt" -> System.exit(interrupt(world));
             case "absent" -> System.exit(find(world, args) == null ? 0 : 1);
             case "generated" -> {
                 Chunk chunk = find(world, args);
@@ -71,12 +68,8 @@ public final class FixturePruneTool {
 
     private static int prune(Path world, boolean interrupted) throws Exception {
         List<Chunk> before = ReferenceWorld.read(world).chunks("region", true);
-        if (interrupted) {
-            killAfterFirstRegion(world);
-            if (!Files.exists(world.resolve("chunkpruner/journal.json"))) {
-                System.err.println("the killed run left no journal");
-                return 1;
-            }
+        if (interrupted && interrupt(world) != 0) {
+            return 1;
         }
         Engine.RunResult result = Engine.run(RunSettings.of(world, Config.defaults(), RunMode.PRUNE, RunContext.E3));
         System.out.println((result.resumed() ? "resumed: " : "") + result.summary());
@@ -106,7 +99,20 @@ public final class FixturePruneTool {
         return 1;
     }
 
-    private static void killAfterFirstRegion(Path world) throws Exception {
+    /** Leaves a prune killed after its first region: exit 0 only when it paused there and left a journal. */
+    private static int interrupt(Path world) throws Exception {
+        if (!killAfterFirstRegion(world)) {
+            System.err.println("the prune process ended before it paused after its first region");
+            return 1;
+        }
+        if (!Files.exists(world.resolve("chunkpruner/journal.json"))) {
+            System.err.println("the killed run left no journal");
+            return 1;
+        }
+        return 0;
+    }
+
+    private static boolean killAfterFirstRegion(Path world) throws Exception {
         Path javaExe = Path.of(System.getProperty("java.home"), "bin", "java");
         Process child = new ProcessBuilder(
                         javaExe.toString(),
@@ -118,17 +124,24 @@ public final class FixturePruneTool {
                         "1")
                 .redirectErrorStream(true)
                 .start();
+        boolean paused = false;
         try (BufferedReader out =
                 new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = out.readLine()) != null && !line.equals("paused")) {
-                System.out.println("  child: " + line);
+            while (!paused && (line = out.readLine()) != null) {
+                paused = line.equals("paused");
+                if (!paused) {
+                    System.out.println("  child: " + line);
+                }
             }
         } finally {
             child.destroyForcibly();
             child.waitFor();
         }
-        System.out.println("killed the prune process after its first region");
+        if (paused) {
+            System.out.println("killed the prune process after its first region");
+        }
+        return paused;
     }
 
     private static Chunk find(Path world, String[] args) throws Exception {
