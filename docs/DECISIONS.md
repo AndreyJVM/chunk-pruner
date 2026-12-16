@@ -52,13 +52,13 @@ MIT, so any modpack can include and redistribute the mod.
 
 ## ADR-007: Releases
 
-Status: Accepted.
+Status: Accepted. Amended by ADR-011: no Modrinth publishing.
 
 The version lives in `gradle.properties`, together with `CHANGELOG.md` and `.github/release-notes/v<version>.md`. `dev` is fast-forwarded to `main`, and pushing a `v<version>` tag creates the GitHub release and publishes to Modrinth and CurseForge. Both steps only happen on the maintainer's request. Details are in [release-checklist.md](release-checklist.md).
 
 ## ADR-008: Publishing tool
 
-Status: Accepted.
+Status: Accepted. Amended by ADR-011: no Modrinth publishing.
 
 `Kir-Antipov/mc-publish@v3`, one file per band and loader, followed by a job that sets the Modrinth environment through the API, as on Pala's Item Clear.
 
@@ -189,3 +189,11 @@ Every band hooks E1 and `/chunkpruner` with two mixins in the code shared by the
 Why: Fabric has no server startup or command event without Fabric API, which ADR-003 rules out, so Fabric needs mixins anyway. `loadLevel` is the same method on 1.20.1, 1.21.1 and 26.3 on every loader, and it runs before any level exists. One mixin per concern keeps the code the same everywhere, and the production-JAR smoke test runs it on the eight Tier A bands. The Forge and NeoForge command events fire from the same `Commands` constructor, so the mixin registers the command at the same point.
 
 Option considered: the loader events on Forge and NeoForge and mixins on Fabric only, which means two code paths to keep in step for the same behaviour.
+
+## ADR-011: Releases go to GitHub and CurseForge only
+
+Status: Accepted (2026-12-16). Amends ADR-007 and ADR-008.
+
+A `v<version>` tag creates the GitHub release and publishes to CurseForge. The workflow has no Modrinth job, variable or token any more, and the README image lives in `docs/assets/`.
+
+Why: Modrinth withheld the project from its public listing in December 2026. A release that still published there would send files nobody can find, or stop on a project it cannot read.
